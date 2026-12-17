@@ -18,11 +18,15 @@ TRIES = 3
 def snap(name="form"):
     """Fresh screenshot + OCR. Positions are only valid for this screenshot.
 
-    The screenshot is OCR'd enlarged 2x (small grey UI text reads much better,
-    for ~0.1 s extra) and with word boxes, so "Search: Search" also yields "Search:".
+    The screenshot is OCR'd twice, at normal size and enlarged 2x, and the
+    results merged: small grey text reads better enlarged ("Document"), other
+    text better at normal size ("Invoice addr."). A misread in one pass never
+    matches a label, so merging is safe. Word boxes are included, so
+    "Search: Search" also yields "Search:".
     """
     shot = screen.capture(name=name)
-    return shot, ocr_find.read_upscaled(shot.path, words=True)
+    texts = ocr_find.read(shot.path, words=True) + ocr_find.read_upscaled(shot.path, words=True)
+    return shot, ocr_find.dedupe(texts)
 
 
 def label(texts, name, near=None):

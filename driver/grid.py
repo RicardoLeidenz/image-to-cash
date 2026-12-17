@@ -17,7 +17,21 @@ from driver import clipboard, input as inp, ocr_find, screen
 def grid_texts(shot):
     """OCR a screenshot for grid work: high contrast (selected rows stay readable)
     and word-level boxes (merged neighbouring cells are split again)."""
-    return ocr_find.read(shot.path, contrast=True, words=True)
+    texts = ocr_find.read(shot.path, contrast=True, words=True) + ocr_find.read(shot.path, words=True)
+    return ocr_find.dedupe(texts)
+
+
+def find_header(texts, header_name):
+    """A grid column header. Names like "Discount", "VAT" and "Price" also occur
+    elsewhere on the form, so only texts on the same row as "Qty." count."""
+    hits = [t for t in ocr_find.find(texts, header_name) if not t.is_word] or ocr_find.find(texts, header_name)
+    if len(hits) == 1:
+        return hits[0]
+    qty = ocr_find.find_one(texts, "Qty.")
+    on_row = [t for t in ocr_find.find(texts, header_name) if abs(t.cy - qty.cy) < qty.h / 2]
+    if len(on_row) != 1:
+        raise LookupError(f"Grid header '{header_name}' found {len(on_row)} times on the header row")
+    return on_row[0]
 
 
 def column_span(texts, header_name):
@@ -25,7 +39,7 @@ def column_span(texts, header_name):
 
     The column runs from its header to the next header text on the same row.
     """
-    header = ocr_find.find_one(texts, header_name)
+    header = find_header(texts, header_name)
     same_row = [t for t in texts if abs(t.cy - header.cy) < header.h / 2 and t.x > header.right]
     right = min((t.x for t in same_row), default=header.right + 4 * header.w)
     return header.x, right, header
@@ -44,10 +58,28 @@ def column_cells(texts, header_name):
         key=lambda t: t.y,
     )
     rows = []
-    for t in inside:  # a line and its own words sit on the same row: keep one
-        if not rows or abs(t.cy - rows[-1].cy) > t.h / 2:
+    for t in inside:  # a line and its own words sit on the same row: keep the longest
+        if rows and abs(t.cy - rows[-1].cy) <= t.h / 2:
+            if len(t.text) > len(rows[-1].text):
+                rows[-1] = t
+        else:
             rows.append(t)
     return rows, (left, right, header)
+
+
+def line_count(texts, header_name="Item No."):
+    """Number of filled order lines: rows under the header, stopping at the first gap
+    (so text further down the form is not counted)."""
+    cells, (_, _, header) = column_cells(texts, header_name)
+    count, last_cy = 0, header.cy
+    pitch = 1.4 * header.h
+    for c in cells:
+        if c.cy - last_cy > 1.6 * pitch:
+            break
+        if count:
+            pitch = c.cy - last_cy
+        count, last_cy = count + 1, c.cy
+    return count
 
 
 def cell_point(shot, texts, header_name, row):
@@ -72,12 +104,16 @@ def cell_point(shot, texts, header_name, row):
 
 
 def to_decimal(text):
-    """'$1,234.50' / '-10.00 %' / '3.00' -> Decimal. None if it is not a number."""
+    """'$1,234.50' / 'USD 250' / '-10.00 %' / '3.00' -> Decimal. None if it is not one number."""
+    import re
+
     if text is None:
         return None
-    cleaned = text.replace("$", "").replace("€", "").replace("%", "").replace(",", "").replace("EUR", "").strip()
+    numbers = re.findall(r"-?\d[\d,]*(?:\.\d+)?", text)
+    if len(numbers) != 1:
+        return None
     try:
-        return Decimal(cleaned)
+        return Decimal(numbers[0].replace(",", ""))
     except InvalidOperation:
         return None
 
@@ -99,11 +135,14 @@ def write_cell(point, text):
     inp.key("return")
 
 
-def set_and_verify(header_name, row, value, tries=3, shot_dir=None):
+def set_and_verify(header_name, row, value, tries=3, shot_dir=None, same=None):
     """Find -> act -> read back -> compare, as numbers. Returns the read-back text.
 
     A fresh screenshot is taken each try, so a moved window or grid is found again.
+    same(read_back_decimal, wanted_decimal): custom comparison (e.g. discounts,
+    which Fakturama shows as negative).
     """
+    same = same or (lambda got, want: got == want)
     want = to_decimal(value)
     last = None
     for attempt in range(1, tries + 1):
@@ -113,6 +152,9 @@ def set_and_verify(header_name, row, value, tries=3, shot_dir=None):
         write_cell(point, value)
         time.sleep(0.3)
         last = read_cell(point)
-        if to_decimal(last) == want:
+        got = to_decimal(last)
+        if got is not None and same(got, want):
             return last
-    raise RuntimeError(f"{header_name} row {row}: wanted {value}, read back {last!r} after {tries} tries")
+    from review import ManualReview
+
+    raise ManualReview(f"{header_name} row {row}: wanted {value}, read back {last!r} after {tries} tries")

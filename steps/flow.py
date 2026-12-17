@@ -6,13 +6,15 @@ step only starts after the previous one is proven.
 import logging
 
 from driver import app, clipboard, screen
-from steps import s0_guard, s1_open_order
+from steps import s0_guard, s1_open_order, s2_debtor, s3_products
 
 log = logging.getLogger("flow")
 
 STEPS = [
     ("0 guard: no earlier order with this Cust.Ref.", s0_guard.run),
     ("1 open New Order: date, Cust.Ref., Net", s1_open_order.run),
+    ("2 select or create the Debtor", s2_debtor.run),
+    ("3 select or create each Product, complete its line", s3_products.run),
 ]
 
 

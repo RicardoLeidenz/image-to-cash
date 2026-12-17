@@ -55,6 +55,8 @@ def activate(timeout=3.0):
     attempts = [
         lambda: app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps),
         lambda: AXUIElementSetAttributeValue(ax_root(), "AXFrontmost", True),
+        lambda: subprocess.run(["osascript", "-e", f'tell application id "{app.bundleIdentifier()}" to activate'],
+                               check=False, capture_output=True),
         lambda: subprocess.run(["open", "-a", app.bundleURL().path()], check=False),
     ]
     for number, ask in enumerate(attempts):

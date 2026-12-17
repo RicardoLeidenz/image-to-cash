@@ -127,7 +127,18 @@ def read(image_path, crop=None, contrast=False, words=False):
         results.append(Text(line, x + off_x, y + off_y, w, h))
         if words and " " in line.strip():
             results.extend(_split_words(candidate, line, width, height, off_x, off_y))
-    return results
+    return dedupe(results)
+
+
+def dedupe(texts):
+    """Vision sometimes returns overlapping observations of the same text.
+    Keep one of any two texts with the same content whose boxes overlap."""
+    kept = []
+    for t in texts:
+        if not any(norm(k.text) == norm(t.text) and abs(k.cx - t.cx) < max(k.w, t.w) / 2
+                   and abs(k.cy - t.cy) < max(k.h, t.h) / 2 for k in kept):
+            kept.append(t)
+    return kept
 
 
 def _split_words(candidate, line, width, height, off_x, off_y):
