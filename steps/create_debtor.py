@@ -46,9 +46,9 @@ def _set_address_type(role):
     """The ▶ button right of 'address type' opens a small window with one
     checkbox per role; those checkboxes are in the accessibility tree."""
     for attempt in range(1, 4):
-        shot, texts = form.snap("address_type")
-        lbl = form.label(texts, "address type")
-        if any(ocr_find.norm(t.text) == ocr_find.norm(role) for t in form.band(shot, lbl)):
+        shot, texts, lbl = form.snap_label("address_type", "address type")
+        # read back through the clipboard: OCR misreads the field while its text is selected
+        if form.read_field(form.field_point(shot, lbl)) == role:
             log.info("address type = %r (read back)", role)
             return
         point, score = icon_find.find_near(shot, lbl, "combo_arrow", above=1, below=1, left=0, right=12)
