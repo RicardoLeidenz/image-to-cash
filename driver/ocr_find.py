@@ -62,6 +62,28 @@ def high_contrast(image_path):
     return out
 
 
+def read_upscaled(image_path, crop, factor=2):
+    """OCR one region enlarged `factor` times. Boxes are returned in original
+    full-image pixels. Small or two-line text often reads better this way, and
+    it gives a second, independent read for cross-checking."""
+    import os
+    import tempfile
+
+    import cv2
+
+    x, y, w, h = (int(v) for v in crop)
+    img = cv2.imread(image_path)[y:y + h, x:x + w]
+    big = cv2.resize(img, None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
+    fd, tmp = tempfile.mkstemp(suffix=".png")
+    os.close(fd)
+    cv2.imwrite(tmp, big)
+    try:
+        texts = read(tmp)
+    finally:
+        os.remove(tmp)
+    return [Text(t.text, x + t.x / factor, y + t.y / factor, t.w / factor, t.h / factor) for t in texts]
+
+
 def read(image_path, crop=None, contrast=False, words=False):
     """OCR an image file. Returns a list of Text, one per line Vision found.
 
