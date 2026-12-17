@@ -22,8 +22,8 @@ from steps.save import save
 
 log = logging.getLogger("invoice")
 
-# An open macOS menu marks its current entry with a check, which OCR reads as "v" or "✓"
-CHECK = re.compile(r"^[v✓✔]\s+")
+# An open macOS menu marks its current entry with a check, which OCR reads as "v", "V" or "✓"
+CHECK = re.compile(r"^[vV✓✔]\s+")
 
 
 # ---- 5.1 fields copied from the Order -------------------------------------
@@ -138,7 +138,7 @@ def verify_payment(order, what):
     value = to_decimal(form.read_field(form.field_point(shot, value_label)))
     if paid_on != p.date or value != order.gross_total:
         raise ManualReview(f"{what}: paid on {paid_on} value {value}, expected {p.date} / {order.gross_total}")
-    log.info("%s is paid: %s on %s, value %s", what, p.method, paid_on, value)
+    log.info("%s is paid: %s on %s, value %.2f", what, p.method, paid_on, value)
 
 
 def run(order):
