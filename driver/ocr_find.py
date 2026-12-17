@@ -1,0 +1,143 @@
+"""OCR with Apple Vision, and finding text in a screenshot.
+
+Vision returns boxes normalised to 0..1 with the origin at the BOTTOM-left.
+We convert them to pixel boxes with the origin at the TOP-left, the same as the
+screenshot, so they can be passed to Shot.to_screen().
+"""
+from dataclasses import dataclass
+
+import Quartz
+import Vision
+from Foundation import NSURL
+
+
+@dataclass
+class Text:
+    text: str
+    x: float   # left, pixels
+    y: float   # top, pixels
+    w: float
+    h: float
+
+    @property
+    def cx(self):
+        return self.x + self.w / 2
+
+    @property
+    def cy(self):
+        return self.y + self.h / 2
+
+    @property
+    def right(self):
+        return self.x + self.w
+
+    @property
+    def bottom(self):
+        return self.y + self.h
+
+
+def _to_pixels(box, width, height):
+    """Vision normalised box (bottom-left origin) -> pixel box (top-left origin)."""
+    x = box.origin.x * width
+    w = box.size.width * width
+    h = box.size.height * height
+    y = (1 - box.origin.y - box.size.height) * height
+    return x, y, w, h
+
+
+def high_contrast(image_path):
+    """Write a black-and-white copy that keeps text readable on selected (blue) rows.
+
+    For each pixel take the darkest of R, G, B: dark text and coloured
+    backgrounds go black, white text and white backgrounds go white. Selected
+    grid rows (white text on blue) become white-on-black, which OCR reads well.
+    Light-grey text (e.g. read-only totals) is lost, so use this only for the grid.
+    """
+    import cv2
+
+    img = cv2.imread(image_path)
+    bw = cv2.threshold(img.min(axis=2), 200, 255, cv2.THRESH_BINARY)[1]
+    out = image_path.replace(".png", "_contrast.png")
+    cv2.imwrite(out, bw)
+    return out
+
+
+def read(image_path, crop=None, contrast=False, words=False):
+    """OCR an image file. Returns a list of Text, one per line Vision found.
+
+    crop: optional (x, y, w, h) in pixels to OCR only part of the image; the
+    returned boxes are still in full-image pixels.
+    contrast: OCR the high_contrast() copy instead (same pixel coordinates).
+    words: also split each line into words, each with its own box, so two grid
+    cells that Vision merged into one line ("1.00 fsd") are separated again.
+    """
+    if contrast:
+        image_path = high_contrast(image_path)
+    url = NSURL.fileURLWithPath_(image_path)
+    src = Quartz.CGImageSourceCreateWithURL(url, None)
+    image = Quartz.CGImageSourceCreateImageAtIndex(src, 0, None)
+    off_x = off_y = 0
+    if crop:
+        off_x, off_y, cw, ch = (int(v) for v in crop)
+        image = Quartz.CGImageCreateWithImageInRect(image, Quartz.CGRectMake(off_x, off_y, cw, ch))
+    width, height = Quartz.CGImageGetWidth(image), Quartz.CGImageGetHeight(image)
+
+    request = Vision.VNRecognizeTextRequest.alloc().init()
+    request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
+    request.setUsesLanguageCorrection_(False)  # SKUs and numbers must not be "corrected"
+    handler = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(image, None)
+    ok, err = handler.performRequests_error_([request], None)
+    if not ok:
+        raise RuntimeError(f"Vision OCR failed: {err}")
+
+    results = []
+    for obs in request.results() or []:
+        candidate = obs.topCandidates_(1)[0]
+        line = str(candidate.string())
+        x, y, w, h = _to_pixels(obs.boundingBox(), width, height)
+        results.append(Text(line, x + off_x, y + off_y, w, h))
+        if words and " " in line.strip():
+            results.extend(_split_words(candidate, line, width, height, off_x, off_y))
+    return results
+
+
+def _split_words(candidate, line, width, height, off_x, off_y):
+    """One Text per space-separated word, using Vision's box for that character range."""
+    out, start = [], 0
+    for word in line.split(" "):
+        if word:
+            box, _ = candidate.boundingBoxForRange_error_((start, len(word)), None)
+            if box is not None:
+                x, y, w, h = _to_pixels(box.boundingBox(), width, height)
+                out.append(Text(word, x + off_x, y + off_y, w, h))
+        start += len(word) + 1
+    return out
+
+
+def norm(s):
+    return " ".join(s.split()).lower()
+
+
+def find(texts, target, exact=True):
+    """All OCR lines equal to target (or containing it, if exact=False)."""
+    t = norm(target)
+    return [r for r in texts if (norm(r.text) == t if exact else t in norm(r.text))]
+
+
+def find_one(texts, target, exact=True):
+    """Exactly one match or raise: we never pick between two candidates."""
+    hits = find(texts, target, exact)
+    if len(hits) != 1:
+        raise LookupError(f"Expected one '{target}' on screen, found {len(hits)}: {[h.text for h in hits]}")
+    return hits[0]
+
+
+def below_in_column(texts, header, max_gap=None):
+    """OCR lines under a column header, overlapping it horizontally, top to bottom."""
+    out = [
+        r for r in texts
+        if r.y > header.bottom
+        and r.x < header.right + header.w and r.right > header.x - header.w  # overlaps the column
+        and (max_gap is None or r.y - header.bottom < max_gap)
+    ]
+    return sorted(out, key=lambda r: r.y)
