@@ -1,0 +1,16 @@
+# Per-run logs and screenshots
+runs/
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# macOS
+.DS_Store
+# Shared reference material and the order image must never be committed
+reference/
+*.png
+!docs/screenshots/*.png
+!assets/icons/*.png
+# Secrets
+.env
