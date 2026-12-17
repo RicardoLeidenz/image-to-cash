@@ -18,6 +18,20 @@ def _guard():
         app.activate()
 
 
+def _inside_fakturama(x, y):
+    """Safety net: a click must land in one of Fakturama's own windows (main
+    window or an open dialog). A position computed outside them (e.g. a grid
+    column cut off at a narrow window's edge) would otherwise click whatever
+    is behind, such as the desktop. Stop instead."""
+    from driver.screen import window_bounds
+    from review import ManualReview
+
+    for b in window_bounds():
+        if b["X"] + 2 <= x <= b["X"] + b["Width"] - 2 and b["Y"] + 2 <= y <= b["Y"] + b["Height"] - 2:
+            return
+    raise ManualReview(f"Refusing to click at ({x:.0f}, {y:.0f}): outside every Fakturama window")
+
+
 def _mouse(kind, x, y, clicks=1):
     ev = Quartz.CGEventCreateMouseEvent(None, kind, (x, y), Quartz.kCGMouseButtonLeft)
     Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventClickState, clicks)
@@ -29,6 +43,7 @@ def _mouse(kind, x, y, clicks=1):
 
 def move(x, y):
     _guard()
+    _inside_fakturama(x, y)
     _mouse(Quartz.kCGEventMouseMoved, x, y)
 
 
@@ -36,6 +51,7 @@ def click(x, y):
     """Move, pause, press, hold briefly, release. NatTable lists in dialogs
     ignore a click whose press and release arrive at the same instant."""
     _guard()
+    _inside_fakturama(x, y)
     _mouse(Quartz.kCGEventMouseMoved, x, y)
     time.sleep(0.1)
     _mouse(Quartz.kCGEventLeftMouseDown, x, y, 1)
@@ -45,6 +61,7 @@ def click(x, y):
 
 def double_click(x, y):
     _guard()
+    _inside_fakturama(x, y)
     _mouse(Quartz.kCGEventMouseMoved, x, y)
     time.sleep(0.1)
     for n in (1, 2):

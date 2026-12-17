@@ -55,27 +55,42 @@ def _window_info(title_contains=None):
     return [info for _, info in wins]
 
 
-def capture(title_contains=None, out_dir=None, name="shot"):
-    """Screenshot one Fakturama window (the largest, or the one whose title matches).
+def window_bounds():
+    """Screen bounds (points) of every on-screen Fakturama window."""
+    return [w["kCGWindowBounds"] for w in _window_info()]
 
+
+def capture(title_contains=None, out_dir=None, name="shot"):
+    """Screenshot the screen area covered by Fakturama's windows (main window
+    plus any open dialog, or only those whose title matches).
+
+    The area is the union of the windows' bounds, captured as a screen region.
+    Capturing one window by id is not enough: an open dialog that sticks out
+    past the main window is included in that image, which then no longer
+    matches the window's bounds, and every position conversion would be off.
+    Fakturama is frontmost, so nothing else covers the area.
     Uses the built-in `screencapture` tool; needs Screen Recording permission.
     """
     wins = _window_info(title_contains)
     if not wins:
         raise RuntimeError(f"No Fakturama window found (title filter: {title_contains!r})")
-    info = wins[0]
+    bounds = [w["kCGWindowBounds"] for w in wins]
+    x0 = min(b["X"] for b in bounds)
+    y0 = min(b["Y"] for b in bounds)
+    x1 = max(b["X"] + b["Width"] for b in bounds)
+    y1 = max(b["Y"] + b["Height"] for b in bounds)
     global _counter
     _counter += 1
     out_dir = out_dir or OUT_DIR or tempfile.mkdtemp(prefix="fakt-")
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{_counter:03d}_{name}.png")
-    # -x: no sound, -o: no window shadow, -l: this window id only
-    subprocess.run(["screencapture", "-x", "-o", f"-l{info['kCGWindowNumber']}", path], check=True)
+    # -x: no sound, -R: this screen rectangle, in points
+    region = f"{x0:g},{y0:g},{x1 - x0:g},{y1 - y0:g}"
+    subprocess.run(["screencapture", "-x", f"-R{region}", path], check=True)
 
     img = Quartz.CGImageSourceCreateImageAtIndex(
         Quartz.CGImageSourceCreateWithURL(Quartz.CFURLCreateWithFileSystemPath(None, path, 0, False), None), 0, None
     )
     w_px, h_px = Quartz.CGImageGetWidth(img), Quartz.CGImageGetHeight(img)
-    b = info["kCGWindowBounds"]
-    scale = w_px / b["Width"]
-    return Shot(path, b["X"], b["Y"], scale, w_px, h_px)
+    scale = w_px / (x1 - x0)
+    return Shot(path, x0, y0, scale, w_px, h_px)

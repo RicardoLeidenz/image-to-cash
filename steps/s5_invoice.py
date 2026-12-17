@@ -154,6 +154,7 @@ def run(order):
     if len(rows) != 1 or not s0_guard.same_number(rows[0].text, context.order_number):
         raise ManualReview(f"Documents > Orders no longer lists only {context.order_number}: {[r.text for r in rows]}")
     log.info("Documents > Orders still lists %s", context.order_number)
+    s0_guard.hide_documents()
 
     form.show_tab(context.invoice_tab)
     totals.check(order, "Reopened Invoice")

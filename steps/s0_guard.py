@@ -32,6 +32,26 @@ def open_documents(category="Orders"):
     return False
 
 
+def hide_documents():
+    """Data > Documents opens as a panel floating over the editor. In a narrow
+    window it covers the editor's fields and tabs, so it is hidden after use:
+    clicking a harmless label of the editor ("Remarks") gives the editor the
+    focus, and Fakturama then hides the panel. Read back: its tab is gone."""
+    if "Documents" not in app.tab_titles():
+        return
+    shot, texts = form.snap("hide_documents")
+    try:
+        remarks = form.label(texts, "Remarks")
+    except LookupError:
+        log.info("No editor open yet; the Documents panel hides when one opens")
+        return
+    inp.click(*shot.to_screen(remarks.cx, remarks.cy))
+    time.sleep(0.8)
+    if "Documents" in app.tab_titles():
+        raise ManualReview("The Documents panel stays in front of the editor")
+    log.info("Documents panel hidden")
+
+
 def document_rows(text):
     """Type text into the Documents search box; return (shot, rows): one OCR
     Text per listed row of the Document column."""
@@ -69,9 +89,11 @@ def search_documents(text):
 def run(order):
     has_orders = open_documents("Orders")
     if not has_orders:
+        hide_documents()
         log.info("Guard passed: no orders exist yet")
         return
     found = search_documents(order.external_ref)
+    hide_documents()
     if found:
         raise ManualReview(
             f"Documents already exist for Cust.Ref. {order.external_ref}: {found}. "

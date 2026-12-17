@@ -9,10 +9,36 @@
 import logging
 import time
 
-from driver import app, form
+from driver import app, form, ocr_find
+from review import ManualReview
 from steps import context
 
 log = logging.getLogger("s1")
+
+
+# Parts of the Order editor later steps need. Fakturama does not scroll its
+# editor sideways: in a narrow window the right part (the grid's Price column,
+# "Create a follow-up document") is cut off and cannot be reached at all.
+NEEDED = ["Price", "Create a follow-up document", "Total"]
+
+
+def _missing_parts():
+    shot, texts = form.snap("editor_fits")
+    return [name for name in NEEDED if not ocr_find.find(texts, name)]
+
+
+def ensure_editor_fits():
+    """Check the whole Order editor is visible; if not, enlarge the window to
+    the screen once and check again (an operator would do the same)."""
+    missing = _missing_parts()
+    if not missing:
+        return
+    log.info("Order editor cut off (%s not visible): enlarging the window", ", ".join(missing))
+    log.info("Window is now %s", app.fill_screen())
+    missing = _missing_parts()
+    if missing:
+        raise ManualReview(f"Order editor still cut off at full screen size: {missing} not visible")
+    log.info("Order editor fits the window")
 
 
 def run(order):
@@ -24,6 +50,7 @@ def run(order):
         time.sleep(0.8)
     context.order_tab = form.show_tab("New Order")   # keep the tab itself, not its title
     log.info("Using tab %r", tab)
+    ensure_editor_fits()
 
     shot, texts = form.snap("new_order")
     number = form.read_field(form.field_point(shot, form.label(texts, "No.")))

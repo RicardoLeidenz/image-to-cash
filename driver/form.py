@@ -65,8 +65,9 @@ def label(texts, name, near=None):
     inconsistently, e.g. "!editorPaymentPaymentcode!"); overlapping hits from
     the 1x and 2x reads count as one.
 
-    Whole OCR lines are tried first; single words split out of longer lines
-    (e.g. "No." inside "Item No.") only if no whole line matches.
+    Whole OCR lines are tried first; then words that start a line (a label
+    merged with its field's text, "No. PO000002"); then any word. So "No."
+    inside "Item No." is used only if nothing better matches.
     near: the name of another, unique label. When the text appears more than
     once (e.g. "VAT" as field label, grid header and total), take the one
     closest to `near`; it must be clearly closer than the others.
@@ -81,7 +82,12 @@ def label(texts, name, near=None):
             raise LookupError(f"Label containing {name[1:]!r}: found {len(hits)}")
         return hits[0]
     lines = [t for t in texts if not t.is_word]
-    pool = lines if ocr_find.find(lines, name) else [t for t in texts if t.is_word]
+    words = [t for t in texts if t.is_word]
+    # a label merged with its field's text ("No. PO000002") is the first word of
+    # its line; "No." at the end of "Item No." is not a label
+    first_words = [w for w in words
+                   if any(abs(l.x - w.x) < w.h / 2 and abs(l.cy - w.cy) < w.h / 2 for l in lines)]
+    pool = lines if ocr_find.find(lines, name) else (first_words if ocr_find.find(first_words, name) else words)
     if not ocr_find.find(pool, name):
         pool = ocr_find.find_phrase(texts, name)     # label merged with the field's text
     if near is not None:   # lines and words compete; the one nearest `near` wins

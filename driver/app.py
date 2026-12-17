@@ -16,7 +16,11 @@ from ApplicationServices import (
     AXUIElementCreateApplication,
     AXUIElementCopyAttributeValue,
     AXUIElementPerformAction,
+    AXUIElementSetAttributeValue,
+    AXValueCreate,
     kAXErrorSuccess,
+    kAXValueCGPointType,
+    kAXValueCGSizeType,
 )
 
 APP_NAME = "Fakturama"
@@ -206,6 +210,22 @@ def main_window():
         raise RuntimeError("Fakturama has no open window")
     # The main window is the largest one; dialogs are smaller.
     return max(windows, key=lambda w: (frame(w) or (0, 0, 0, 0))[2] * (frame(w) or (0, 0, 0, 0))[3])
+
+
+def fill_screen():
+    """Make the main window as large as the screen's usable area (below the
+    menu bar, beside the Dock), without macOS full-screen mode."""
+    from AppKit import NSScreen
+
+    screen = NSScreen.mainScreen()
+    full, usable = screen.frame(), screen.visibleFrame()
+    # AppKit measures from the bottom-left corner, accessibility from the top-left
+    top = full.size.height - (usable.origin.y + usable.size.height)
+    win = main_window()
+    AXUIElementSetAttributeValue(win, "AXPosition", AXValueCreate(kAXValueCGPointType, (usable.origin.x, top)))
+    AXUIElementSetAttributeValue(win, "AXSize", AXValueCreate(kAXValueCGSizeType, (usable.size.width, usable.size.height)))
+    time.sleep(1.0)
+    return frame(win)
 
 
 def window_titles():
