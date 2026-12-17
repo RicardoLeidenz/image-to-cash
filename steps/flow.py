@@ -1,0 +1,29 @@
+"""The whole Order-first flow, one step after the other.
+
+Each step raises ManualReview if it cannot verify its own result, so the next
+step only starts after the previous one is proven.
+"""
+import logging
+
+from driver import app, clipboard, screen
+from steps import s0_guard, s1_open_order
+
+log = logging.getLogger("flow")
+
+STEPS = [
+    ("0 guard: no earlier order with this Cust.Ref.", s0_guard.run),
+    ("1 open New Order: date, Cust.Ref., Net", s1_open_order.run),
+]
+
+
+def run_flow(order, run_dir, until=None):
+    app.check_permissions()
+    app.activate()
+    screen.OUT_DIR = run_dir
+    with clipboard.Preserved():          # the user's clipboard is restored afterwards
+        for number, (title, step) in enumerate(STEPS):
+            log.info("=== Step %s", title)
+            step(order)
+            if until is not None and number >= until:
+                log.info("Stopping after step %d as requested (--until)", number)
+                return

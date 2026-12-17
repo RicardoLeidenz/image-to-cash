@@ -49,6 +49,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("image", help="order image (PNG/JPG)")
     parser.add_argument("--dry-run", action="store_true", help="extract and check only; do not touch Fakturama")
+    parser.add_argument("--until", type=int, help="stop after this step number (for testing one step at a time)")
     args = parser.parse_args()
 
     run_dir = setup_logging()
@@ -61,12 +62,18 @@ def main():
             log.info("Dry run: stopping before the UI")
             return 0
         from steps.flow import run_flow  # imported here so --dry-run needs no UI permissions
-        run_flow(order, run_dir)
-        log.info("DONE: Order and linked Invoice saved and verified")
+        run_flow(order, run_dir, until=args.until)
+        if args.until is None:
+            log.info("DONE: Order and linked Invoice saved and verified")
         return 0
     except ManualReview as stop:
         log.error("STOPPED FOR MANUAL REVIEW: %s", stop)
+        log.error("Screenshots and log are in %s", run_dir)
         return 2
+    except Exception:
+        log.exception("ERROR: unexpected failure; nothing after this point was done")
+        log.error("Screenshots and log are in %s", run_dir)
+        return 1
 
 
 if __name__ == "__main__":

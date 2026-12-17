@@ -18,6 +18,7 @@ class Text:
     y: float   # top, pixels
     w: float
     h: float
+    is_word: bool = False   # True if split out of a longer OCR line
 
     @property
     def cx(self):
@@ -62,7 +63,7 @@ def high_contrast(image_path):
     return out
 
 
-def read_upscaled(image_path, crop, factor=2):
+def read_upscaled(image_path, crop=None, factor=2, words=False):
     """OCR one region enlarged `factor` times. Boxes are returned in original
     full-image pixels. Small or two-line text often reads better this way, and
     it gives a second, independent read for cross-checking."""
@@ -71,17 +72,23 @@ def read_upscaled(image_path, crop, factor=2):
 
     import cv2
 
+    img = cv2.imread(image_path)
+    if crop is None:
+        crop = (0, 0, img.shape[1], img.shape[0])
     x, y, w, h = (int(v) for v in crop)
-    img = cv2.imread(image_path)[y:y + h, x:x + w]
+    # keep the crop inside the image (a region near an edge may stick out)
+    x2, y2 = min(x + w, img.shape[1]), min(y + h, img.shape[0])
+    x, y = max(x, 0), max(y, 0)
+    img = img[y:y2, x:x2]
     big = cv2.resize(img, None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
     fd, tmp = tempfile.mkstemp(suffix=".png")
     os.close(fd)
     cv2.imwrite(tmp, big)
     try:
-        texts = read(tmp)
+        texts = read(tmp, words=words)
     finally:
         os.remove(tmp)
-    return [Text(t.text, x + t.x / factor, y + t.y / factor, t.w / factor, t.h / factor) for t in texts]
+    return [Text(t.text, x + t.x / factor, y + t.y / factor, t.w / factor, t.h / factor, t.is_word) for t in texts]
 
 
 def read(image_path, crop=None, contrast=False, words=False):
@@ -131,7 +138,7 @@ def _split_words(candidate, line, width, height, off_x, off_y):
             box, _ = candidate.boundingBoxForRange_error_((start, len(word)), None)
             if box is not None:
                 x, y, w, h = _to_pixels(box.boundingBox(), width, height)
-                out.append(Text(word, x + off_x, y + off_y, w, h))
+                out.append(Text(word, x + off_x, y + off_y, w, h, is_word=True))
         start += len(word) + 1
     return out
 

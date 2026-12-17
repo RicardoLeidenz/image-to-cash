@@ -45,14 +45,32 @@ def check_permissions():
 
 def activate(timeout=3.0):
     """Bring Fakturama to the front and wait until it really is frontmost."""
+    from ApplicationServices import AXUIElementSetAttributeValue
+
     app = running_app()
-    app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if is_frontmost():
-            return
-        time.sleep(0.05)
-    raise RuntimeError(f"{APP_NAME} did not become the frontmost app")
+    import subprocess
+
+    # Three ways to ask; newer macOS sometimes ignores a focus request from a
+    # background process, while `open -a` (LaunchServices) is always allowed.
+    attempts = [
+        lambda: app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps),
+        lambda: AXUIElementSetAttributeValue(ax_root(), "AXFrontmost", True),
+        lambda: subprocess.run(["open", "-a", app.bundleURL().path()], check=False),
+    ]
+    for number, ask in enumerate(attempts):
+        ask()
+        # `open -a` goes through LaunchServices and can take several seconds
+        deadline = time.time() + (timeout if number < len(attempts) - 1 else 8.0)
+        while time.time() < deadline:
+            if is_frontmost():
+                return
+            time.sleep(0.05)
+    front = NSWorkspace.sharedWorkspace().frontmostApplication()
+    raise RuntimeError(
+        f"{APP_NAME} could not be brought to the front ({front.localizedName() if front else '?'} is in front). "
+        "macOS refuses while you are using another app: leave the Mac alone during a run. "
+        "Nothing was typed into the other app."
+    )
 
 
 def is_frontmost():
@@ -118,6 +136,40 @@ def press(element):
     err = AXUIElementPerformAction(element, "AXPress")
     if err != kAXErrorSuccess:
         raise RuntimeError(f"AXPress failed with error {err}")
+
+
+def menu(*path):
+    """Press a menu item by its names, e.g. menu("Data", "Documents"). No clicks, no coordinates."""
+    menubar = ax_get(ax_root(), "AXMenuBar")
+    element = menubar
+    for depth, name in enumerate(path):
+        role = "AXMenuBarItem" if depth == 0 else "AXMenuItem"
+        matches = [c for c in _menu_children(element) if ax_get(c, "AXRole") == role and ax_name(c) == name]
+        if len(matches) != 1:
+            raise LookupError(f"Menu {' > '.join(path)}: found {len(matches)} items named {name!r}")
+        element = matches[0]
+    press(element)
+
+
+def _menu_children(element):
+    """Children of a menu bar item are inside an AXMenu; look through it."""
+    out = []
+    for child in ax_get(element, "AXChildren") or []:
+        if ax_get(child, "AXRole") == "AXMenu":
+            out.extend(ax_get(child, "AXChildren") or [])
+        else:
+            out.append(child)
+    return out
+
+
+def tab_titles():
+    """Titles of the open editor tabs, e.g. ['Fakturama', '*New Order']."""
+    return [ax_name(t) for t in find(role="AXRadioButton") if ax_name(t)]
+
+
+def toolbar(name):
+    """Press a toolbar button by its label, e.g. toolbar("Order")."""
+    press(find_one(role="AXButton", name=name, root=main_window()))
 
 
 def frame(element):

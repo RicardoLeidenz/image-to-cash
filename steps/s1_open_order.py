@@ -1,0 +1,32 @@
+"""Spec section 1.3-1.8: open a New Order and set its header fields.
+
+1.3 Click Order in the toolbar, wait for the New Order editor.
+1.4 Leave the proposed No. unchanged (it is only read and logged).
+1.5 Date = extracted order date.     1.6 Cust.Ref. = external reference.
+1.7 Price mode Net; VAT stays "With VAT" (checked, not changed).
+1.8 The tab stays open for the rest of the run.
+"""
+import logging
+import time
+
+from driver import app, form
+
+log = logging.getLogger("s1")
+
+
+def run(order):
+    app.toolbar("Order")
+    tab = form.wait_for_tab("New Order")
+    time.sleep(0.8)
+    log.info("Opened tab %r", tab)
+
+    shot, texts = form.snap("new_order")
+    number = form.read_field(form.field_point(shot, form.label(texts, "No.")))
+    log.info("Proposed order No. %r left unchanged", number)
+
+    form.set_date("Date", order.order_date, what="Order date")
+    form.set_text("Cust.Ref.", order.external_ref, what="Cust.Ref.")
+    form.choose_popup("Date", options=["Net", "Gross", "---"], wanted="Net", what="Price mode")
+    form.choose_popup("VAT", options=["With VAT", "Without VAT", "---"], wanted="With VAT", what="VAT mode",
+                      near="Consultant")
+    return number

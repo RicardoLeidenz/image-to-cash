@@ -14,6 +14,12 @@ import Quartz
 from driver.app import running_app
 
 
+# Where screenshots go; run.py points this at runs/<timestamp>/ so every
+# screenshot of a run is kept next to its log.
+OUT_DIR = None
+_counter = 0
+
+
 @dataclass
 class Shot:
     """One screenshot of a window, plus what is needed to map it back to the screen."""
@@ -58,9 +64,11 @@ def capture(title_contains=None, out_dir=None, name="shot"):
     if not wins:
         raise RuntimeError(f"No Fakturama window found (title filter: {title_contains!r})")
     info = wins[0]
-    out_dir = out_dir or tempfile.mkdtemp(prefix="fakt-")
+    global _counter
+    _counter += 1
+    out_dir = out_dir or OUT_DIR or tempfile.mkdtemp(prefix="fakt-")
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, f"{name}.png")
+    path = os.path.join(out_dir, f"{_counter:03d}_{name}.png")
     # -x: no sound, -o: no window shadow, -l: this window id only
     subprocess.run(["screencapture", "-x", "-o", f"-l{info['kCGWindowNumber']}", path], check=True)
 
