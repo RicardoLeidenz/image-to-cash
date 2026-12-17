@@ -17,6 +17,7 @@ from decimal import Decimal
 from driver import app, form, grid, icon_find, input as inp, ocr_find
 from review import ManualReview
 from steps.payment_method import ensure_payment_method
+from steps import context
 from steps.save import save
 
 log = logging.getLogger("create_debtor")
@@ -116,4 +117,4 @@ def create_debtor(order):
 
     save("New Debtor")
     log.info("Debtor %s created", debtor.company)
-    form.show_tab("Order")    # back to the Order, where s2_debtor selects the new Debtor
+    form.show_tab(context.order_tab)    # back to the Order, where s2_debtor selects the new Debtor

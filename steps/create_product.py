@@ -12,6 +12,7 @@ import time
 
 from driver import app, form, grid, input as inp
 from extract.checks import product_gross_price
+from steps import context
 from steps.save import save
 from steps.vat import ensure_vat
 
@@ -43,4 +44,4 @@ def create_product(item):
 
     save("New product")
     log.info("Product %s created (gross %s, VAT %s)", item.sku, gross, vat_shown)
-    form.show_tab("Order")    # back to the Order, where s3_products selects it
+    form.show_tab(context.order_tab)    # back to the Order, where s3_products selects it

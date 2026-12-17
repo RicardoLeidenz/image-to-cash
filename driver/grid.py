@@ -19,22 +19,28 @@ def grid_texts(shot):
     and word-level boxes (merged neighbouring cells are split again)."""
     import cv2
 
-    texts = ocr_find.read(shot.path, contrast=True, words=True) + ocr_find.read(shot.path, words=True)
+    plain = ocr_find.read(shot.path, words=True)
+    texts = plain + ocr_find.read(shot.path, contrast=True, words=True)
     # a selected row can also be white on black: an inverted copy reads it
     inverted = shot.path.replace(".png", "_inverted.png")
     cv2.imwrite(inverted, 255 - cv2.imread(shot.path))
     texts += ocr_find.read(inverted, words=True)
+    # the extra reads sometimes return garbage spanning several rows: keep one-line-high texts
+    line_h = sorted(t.h for t in plain)[len(plain) // 2] if plain else 0
+    texts = [t for t in texts if t.h <= 1.5 * line_h]
     return ocr_find.dedupe(texts)
 
 
 def find_header(texts, header_name):
     """A grid column header. Names like "Discount", "VAT" and "Price" also occur
-    elsewhere on the form, so only texts on the same row as "Qty." count."""
-    hits = [t for t in ocr_find.find(texts, header_name) if not t.is_word] or ocr_find.find(texts, header_name)
-    if len(hits) == 1:
-        return hits[0]
-    qty = ocr_find.find_one(texts, "Qty.")
-    on_row = [t for t in ocr_find.find(texts, header_name) if abs(t.cy - qty.cy) < qty.h / 2]
+    elsewhere on the form, so in the order grid only texts on the row of "Qty." count."""
+    hits = ocr_find.dedupe(ocr_find.find(texts, header_name))
+    qty = ocr_find.find(texts, "Qty.")
+    if len(qty) == 1:  # the order grid: prefer hits on the header row (the row of "Qty.")
+        hits = [t for t in hits if abs(t.cy - qty[0].cy) < qty[0].h / 2] or hits
+    on_row = hits  # other lists (Documents): the name must be unique on the page
+    if len(on_row) > 1:  # a line and its own word: keep the line
+        on_row = [t for t in on_row if not t.is_word] or on_row
     if len(on_row) != 1:
         raise LookupError(f"Grid header '{header_name}' found {len(on_row)} times on the header row")
     return on_row[0]
@@ -46,7 +52,9 @@ def column_span(texts, header_name):
     The column runs from its header to the next header text on the same row.
     """
     header = find_header(texts, header_name)
-    same_row = [t for t in texts if abs(t.cy - header.cy) < header.h / 2 and t.x > header.right]
+    # separator debris ("|", "_") from the inverted read is not a header
+    same_row = [t for t in texts if abs(t.cy - header.cy) < header.h / 2 and t.x > header.right
+                and any(c.isalnum() for c in t.text)]
     right = min((t.x for t in same_row), default=header.right + 4 * header.w)
     return header.x, right, header
 
@@ -60,7 +68,7 @@ def column_cells(texts, header_name):
     left, right, header = column_span(texts, header_name)
     pad = header.h / 2
     inside = sorted(
-        (t for t in texts if t.y > header.bottom and t.x >= left - pad and t.right <= right + pad),
+        (t for t in texts if t.cy > header.bottom and t.x >= left - pad and t.right <= right + pad),
         key=lambda t: t.y,
     )
     rows = []
@@ -176,7 +184,12 @@ def set_and_verify(header_name, row, value, tries=3, shot_dir=None, same=None):
     for attempt in range(1, tries + 1):
         shot = screen.capture(out_dir=shot_dir, name=f"grid_{header_name}_{row}_try{attempt}")
         texts = grid_texts(shot)
-        point = cell_point(shot, texts, header_name, row)
+        try:
+            point = cell_point(shot, texts, header_name, row)
+        except LookupError as e:   # OCR missed a cell this time: look again on a new screenshot
+            last = str(e)
+            time.sleep(0.5)
+            continue
         write_cell(point, value)
         time.sleep(0.3)
         last = read_cell(point)

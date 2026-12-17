@@ -29,6 +29,35 @@ def snap(name="form"):
     return shot, ocr_find.dedupe(texts)
 
 
+def snap_label(snap_name, name, near=None, tries=3, row_of=None):
+    """Fresh screenshot + the label on it. OCR varies a little between
+    screenshots (a label can merge with its field's text), so a label that is
+    not found, or not clearly found, is looked for again on a new screenshot.
+
+    row_of: for a tiny label (e.g. "at") the full-page OCR can miss: read it
+    from the enlarged strip of that other label's row instead.
+    """
+    for attempt in range(1, tries + 1):
+        shot, texts = snap(snap_name)
+        try:
+            if row_of is None:
+                return shot, texts, label(texts, name, near=near)
+            return shot, texts, label_in_row(shot, texts, name, row_of)
+        except LookupError as e:
+            log.warning("label %r: %s (try %d)", name, e, attempt)
+            time.sleep(0.5)
+    raise ManualReview(f"Label {name!r} not found on screen after {tries} screenshots")
+
+
+def label_in_row(shot, texts, name, row_of):
+    """The label `name`, read from the enlarged strip of row_of's row."""
+    anchor = label(texts, row_of)
+    hits = ocr_find.dedupe([t for t in band(shot, anchor, words=True) if t.text.strip() == name])
+    if len(hits) != 1:
+        raise LookupError(f"Expected one {name!r} on the row of {row_of!r}, found {len(hits)}")
+    return hits[0]
+
+
 def label(texts, name, near=None):
     """Exactly one label with this text, or raise (two would be ambiguous).
 
@@ -69,12 +98,13 @@ def label(texts, name, near=None):
     return by_distance[0]
 
 
-def band(shot, anchor, rows=1.0, x_from=None, x_to=None):
-    """Enlarged OCR of the horizontal strip around anchor's row (small text reads better)."""
+def band(shot, anchor, rows=1.0, x_from=None, x_to=None, words=False):
+    """Enlarged OCR of the horizontal strip around anchor's row (small text reads better).
+    words: also return single words (a label merged with its field's text is split again)."""
     x0 = anchor.right if x_from is None else x_from
     x1 = shot.width_px if x_to is None else x_to
     pad = anchor.h * rows
-    return ocr_find.read_upscaled(shot.path, (x0, anchor.y - pad, x1 - x0, anchor.h + 2 * pad), 2)
+    return ocr_find.read_upscaled(shot.path, (x0, anchor.y - pad, x1 - x0, anchor.h + 2 * pad), 2, words=words)
 
 
 def field_point(shot, lbl):
@@ -98,7 +128,7 @@ def _go(point, tabs):
         time.sleep(0.15)
 
 
-def set_text(label_name, value, same=None, what=None, tabs=0, multiline=False, near=None):
+def set_text(label_name, value, same=None, what=None, tabs=0, multiline=False, near=None, row_of=None):
     """Set the text field right of label_name to value; verify by reading it back.
 
     same(read_back, value) decides equality (default: exact text).
@@ -110,8 +140,7 @@ def set_text(label_name, value, same=None, what=None, tabs=0, multiline=False, n
     what = what or label_name
     got = None
     for attempt in range(1, TRIES + 1):
-        shot, texts = snap(f"set_{label_name}")
-        lbl = label(texts, label_name, near=near)
+        shot, texts, lbl = snap_label(f"set_{label_name}", label_name, near, row_of=row_of)
         point = field_point(shot, lbl)
         _go(point, tabs)
         clipboard.paste_replace(value)
@@ -143,9 +172,9 @@ def parse_fakturama_date(text):
         return None
 
 
-def set_date(label_name, d: date, what=None):
+def set_date(label_name, d: date, what=None, near=None, row_of=None):
     return set_text(label_name, fakturama_date(d), same=lambda got, _: parse_fakturama_date(got) == d,
-                    what=what or label_name)
+                    what=what or label_name, near=near, row_of=row_of)
 
 
 # ---- pop-up lists (native macOS menus) -------------------------------------
@@ -169,8 +198,7 @@ def choose_popup(anchor_name, options, wanted, what=None, near=None):
     what = what or f"pop-up next to {anchor_name}"
     current = None
     for attempt in range(1, TRIES + 1):
-        shot, texts = snap(f"popup_{anchor_name}")
-        anchor = label(texts, anchor_name, near=near)
+        shot, texts, anchor = snap_label(f"popup_{anchor_name}", anchor_name, near)
         row = band(shot, anchor)
         found = [t for t in row if _option_text(t.text) in options]
         if len(found) > 1:
@@ -210,8 +238,7 @@ def choose_popup_by_typing(anchor_name, current_hint, wanted, what=None, near=No
     found as the text right of the anchor on its row)."""
     what = what or anchor_name
     for attempt in range(1, TRIES + 1):
-        shot, texts = snap(f"popup_{anchor_name}")
-        anchor = label(texts, anchor_name, near=near)
+        shot, texts, anchor = snap_label(f"popup_{anchor_name}", anchor_name, near)
         row = band(shot, anchor)
         if any(ocr_find.norm(t.text) == ocr_find.norm(wanted) for t in row):
             log.info("%s = %r (read back)", what, wanted)
@@ -242,16 +269,46 @@ def wait_for_tab(contains, timeout=8.0):
     return title
 
 
-def show_tab(contains):
-    """Bring the editor tab whose title contains `contains` to the front.
-    AXPress on SWT tabs does nothing, so click the tab's AX frame; read back
-    = the tab reports itself selected (AXValue 1)."""
-    tabs = [t for t in app.find(role="AXRadioButton") if contains in app.ax_name(t)]
+def find_tab(contains):
+    """The one editor tab (AX element) with this title, else containing it.
+    An AX element (e.g. kept from an earlier step) is returned as it is."""
+    if not isinstance(contains, str):
+        return contains
+    all_tabs = app.find(role="AXRadioButton")
+    tabs = [t for t in all_tabs if app.ax_name(t) == contains]                   # exact title,
+    tabs = tabs or [t for t in all_tabs if app.ax_name(t).lstrip("*") == contains]  # or unsaved (*),
+    tabs = tabs or [t for t in all_tabs if contains in app.ax_name(t)]            # or containing it
     if len(tabs) != 1:
         raise ManualReview(f"Expected one tab containing {contains!r}, open tabs: {app.tab_titles()}")
+    return tabs[0]
+
+
+def show_tab(contains):
+    """Bring an editor tab to the front: a title, or a tab's AX element.
+    AXPress on SWT tabs does nothing, so click the tab's AX frame; read back
+    = the tab reports itself selected (AXValue 1)."""
+    tabs = [find_tab(contains)]
     x, y, w, h = app.frame(tabs[0])
     inp.click(x + w / 2, y + h / 2)
     time.sleep(0.6)
     if app.ax_get(tabs[0], "AXValue") != 1:
-        raise ManualReview(f"Tab {contains!r} did not come to the front")
+        raise ManualReview(f"Tab {app.ax_name(tabs[0])!r} did not come to the front")
     log.info("tab %r in front", app.ax_name(tabs[0]))
+    return tabs[0]
+
+
+def close_tab(title):
+    """Close a saved (not dirty) editor tab: bring it to the front, then Cmd+W
+    (Fakturama's Close shortcut). Clicking the tab's x is unreliable because the
+    selected tab widens. Read back: the tab is gone."""
+    from driver.wait import wait_until
+
+    if title not in app.tab_titles():
+        log.info("tab %r is already closed", title)
+        return
+    show_tab(title)
+    time.sleep(0.3)
+    inp.key("w", cmd=True)
+    if not wait_until(lambda: title not in app.tab_titles(), 3):
+        raise ManualReview(f"Tab {title!r} did not close (unsaved changes?)")
+    log.info("closed tab %r", title)

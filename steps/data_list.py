@@ -86,7 +86,7 @@ def press_add(shot, header):
     for attempt in (1, 2):
         label, _ = search_point(shot, header)
         try:
-            point, score = icon_find.find_near(shot, label, "list_add", above=3, below=0, left=0, right=6)
+            point, score = icon_find.find_near(shot, label, "list_add", above=5, below=0, left=0, right=6)
             break
         except ManualReview:
             if attempt == 2:

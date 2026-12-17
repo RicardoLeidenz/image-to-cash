@@ -7,7 +7,7 @@ proof, as the plan says, is selecting or reopening the record later.
 """
 import logging
 
-from driver import app
+from driver import app, form
 from driver.wait import wait_until
 from review import ManualReview
 
@@ -15,10 +15,8 @@ log = logging.getLogger("save")
 
 
 def save(tab_contains):
-    tabs = [t for t in app.find(role="AXRadioButton") if tab_contains in app.ax_name(t)]
-    if len(tabs) != 1:
-        raise ManualReview(f"Save: expected one tab containing {tab_contains!r}, open tabs: {app.tab_titles()}")
-    tab = tabs[0]
+    tab = form.find_tab(tab_contains)     # a title, or the tab's AX element
+    form.show_tab(tab)                    # Save acts on the editor in front
     before = app.ax_name(tab)
     windows_before = len(app.window_titles())
     app.toolbar("Save")

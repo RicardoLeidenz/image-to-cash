@@ -10,6 +10,7 @@ import logging
 import time
 
 from driver import app, form
+from steps import context
 
 log = logging.getLogger("s1")
 
@@ -21,7 +22,7 @@ def run(order):
         app.toolbar("Order")
         tab = form.wait_for_tab("New Order")
         time.sleep(0.8)
-    form.show_tab("New Order")
+    context.order_tab = form.show_tab("New Order")   # keep the tab itself, not its title
     log.info("Using tab %r", tab)
 
     shot, texts = form.snap("new_order")

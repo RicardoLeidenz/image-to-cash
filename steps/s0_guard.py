@@ -6,6 +6,7 @@ therefore cannot create a duplicate order. (A full resume of a half-finished
 run is listed as future work in the README.)
 """
 import logging
+from dataclasses import replace
 import time
 
 from driver import app, form, grid, input as inp
@@ -20,8 +21,10 @@ def open_documents(category="Orders"):
     time.sleep(1.0)
     shot, texts = form.snap("documents")
     header = form.label(texts, "Document")
-    in_tree = [t for t in texts if t.text.strip() == category and t.right < header.x]
-    if len(in_tree) == 1:
+    # tree entries carry an expand arrow, read as "›" or ">"
+    in_tree = [t for t in texts if t.text.strip(" ›>»") == category and t.right < header.x]
+    # a line and its own word ("› Invoices", "Invoices") are the same entry: one row
+    if in_tree and all(abs(t.cy - in_tree[0].cy) < in_tree[0].h / 2 for t in in_tree):
         inp.click(*shot.to_screen(in_tree[0].cx, in_tree[0].cy))
         time.sleep(0.8)
         return True
@@ -29,8 +32,9 @@ def open_documents(category="Orders"):
     return False
 
 
-def search_documents(text):
-    """Type text into the Documents search box; return the Document numbers listed."""
+def document_rows(text):
+    """Type text into the Documents search box; return (shot, rows): one OCR
+    Text per listed row of the Document column."""
     form.set_text("Search:", text, what="Documents search")
     time.sleep(1.0)
     shot, texts = form.snap("documents_search")
@@ -43,7 +47,23 @@ def search_documents(text):
             break
         listed.append(r)
         last = r
-    return [r.text.strip() for r in listed if r.text.strip()]
+    # each number is read again from an enlarged crop of its cell: the full-page
+    # read can garble it ("INV000002" read as "INY 000000")
+    return shot, [replace(r, text=grid.cell_text(shot, texts, "Document", row, row_header="Document"))
+                  for row, r in enumerate(listed, start=1) if r.text.strip()]
+
+
+def same_number(read, number):
+    """Does an OCR-read Document cell show this document number? OCR mixes up
+    the letter O and the digit 0 ("P0000008"), and the row's icon in front of
+    the number is sometimes read as one or two characters ("1PO000008")."""
+    read, number = read.strip().upper().replace("O", "0"), number.upper().replace("O", "0")
+    return read.endswith(number) and len(read) - len(number) <= 2
+
+
+def search_documents(text):
+    """The Document numbers listed for this search."""
+    return [r.text.strip() for r in document_rows(text)[1]]
 
 
 def run(order):

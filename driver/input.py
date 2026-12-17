@@ -10,7 +10,7 @@ import Quartz
 from driver import app
 
 # Virtual key codes (US layout, independent of the typed text)
-KEY = {"a": 0, "c": 8, "v": 9, "return": 36, "tab": 48, "escape": 53, "delete": 51}
+KEY = {"a": 0, "c": 8, "v": 9, "w": 13, "return": 36, "tab": 48, "escape": 53, "delete": 51}
 
 
 def _guard():

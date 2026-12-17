@@ -95,7 +95,7 @@ def read_address_tab(tab_text):
     time.sleep(1.0)
     text = form.read_field(shot.to_screen(tab.cx, tab.bottom + 1.5 * tab.h))
     if text is None:
-        raise ManualReview(f"The {tab_text} box on the Order is empty or could not be copied")
+        raise ManualReview(f"The {tab_text} box on the document is empty or could not be copied")
     return text
 
 
@@ -108,12 +108,12 @@ def check_address(text, debtor, address, which):
     parts = [debtor.company, f"{debtor.first_name} {debtor.last_name}",
              address.street, address.zip, address.city]
     if which != "Invoice" and norm(address.name) not in flat:
-        log.warning("%s address on the Order does not show the site name %r (Fakturama format)",
+        log.warning("%s address on the document does not show the site name %r (Fakturama format)",
                     which, address.name)
     missing = [p for p in parts if p and norm(p) not in flat]
     if missing:
-        raise ManualReview(f"{which} address on the Order is missing {missing}: {text!r}")
-    log.info("%s address on the Order matches: %r", which, text)
+        raise ManualReview(f"{which} address on the document is missing {missing}: {text!r}")
+    log.info("%s address on the document matches: %r", which, text)
 
 
 def verify_addresses(debtor):
@@ -125,8 +125,8 @@ def verify_addresses(debtor):
 def run(order):
     debtor = order.debtor
     if not try_select(debtor):
-        from steps.create_debtor import create_debtor   # block 6
+        from steps.create_debtor import create_debtor
         create_debtor(order)
         if not try_select(debtor):
             raise ManualReview(f"New Debtor {debtor.company} was saved but cannot be selected from the Order")
-    verify_addresses(debtor)
+    # 2.4 (verify_addresses) runs after the Order's first save: see s2b_early_save
