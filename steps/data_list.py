@@ -35,8 +35,9 @@ def search_point(shot, header):
     """The list's "Search:" label and a point inside its field. Found by 2x
     OCR of the strip above the header: the full-page read misses the label
     once the field holds text."""
+    # the strip ends at the header's top edge, so the Search line is never cut in half
     strip = ocr_find.read_upscaled(shot.path, (header.x, header.y - 5 * header.h,
-                                               shot.width_px - header.x, 4 * header.h), 2, words=True)
+                                               shot.width_px - header.x, 5 * header.h), 2, words=True)
     hits = sorted(ocr_find.find(strip, "Search:"), key=lambda t: t.w)   # line or word; narrowest box
     if not hits:
         raise ManualReview("Data list: Search field not found")

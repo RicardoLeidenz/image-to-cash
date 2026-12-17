@@ -95,7 +95,7 @@ def set_payment_method(method):
 def _paid_fields_shown():
     """Ticked "paid" swaps "Due Days / Pay Until" for "at <date> / Value"."""
     shot, texts, paid = form.snap_label("paid", "paid")
-    row = [t.text.strip() for t in form.band(shot, paid)]
+    row = [t.text.strip() for t in form.band(shot, paid, words=True)]   # words: "Value $678.30" is split
     return shot, paid, "Value" in row and "Due Days" not in row
 
 
