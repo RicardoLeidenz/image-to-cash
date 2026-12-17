@@ -17,7 +17,13 @@ from driver import clipboard, input as inp, ocr_find, screen
 def grid_texts(shot):
     """OCR a screenshot for grid work: high contrast (selected rows stay readable)
     and word-level boxes (merged neighbouring cells are split again)."""
+    import cv2
+
     texts = ocr_find.read(shot.path, contrast=True, words=True) + ocr_find.read(shot.path, words=True)
+    # a selected row can also be white on black: an inverted copy reads it
+    inverted = shot.path.replace(".png", "_inverted.png")
+    cv2.imwrite(inverted, 255 - cv2.imread(shot.path))
+    texts += ocr_find.read(inverted, words=True)
     return ocr_find.dedupe(texts)
 
 
@@ -101,6 +107,28 @@ def cell_point(shot, texts, header_name, row):
         raise LookupError(f"Column '{header_name}': a row above row {row} is not readable")
     cell = cells[row - 1]
     return shot.to_screen((left + right) / 2, cell.cy)
+
+
+def cell_text(shot, texts, header_name, row, row_header="Item No."):
+    """OCR text of one cell, read from an enlarged crop of exactly that cell.
+    The row's height comes from the row_header column (its cells are always
+    filled), so a cell OCR skipped in the full-page read cannot shift rows."""
+    left, right, header = column_span(texts, header_name)
+    rows, _ = column_cells(texts, row_header)
+    if row > len(rows):
+        raise LookupError(f"Row {row} not found in column '{row_header}'")
+    cy, h = rows[row - 1].cy, rows[row - 1].h
+    import cv2
+
+    img = cv2.imread(shot.path)
+    x0, y0 = int(max(left - h / 2, 0)), int(max(cy - 0.8 * h, 0))
+    cell = img[y0:int(cy + 0.8 * h), x0:int(right + h / 2)]
+    if cell.mean() < 128:          # the selected row is white text on black: invert it
+        cell = 255 - cell
+    path = shot.path.replace(".png", f"_cell_{header_name.strip('.')}_{row}.png")
+    cv2.imwrite(path, cell)
+    found = ocr_find.read_upscaled(path, None, 3)
+    return " ".join(t.text for t in sorted(found, key=lambda t: t.x)).strip()
 
 
 def to_decimal(text):

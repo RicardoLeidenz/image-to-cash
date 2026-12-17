@@ -32,14 +32,31 @@ def snap(name="form"):
 def label(texts, name, near=None):
     """Exactly one label with this text, or raise (two would be ambiguous).
 
+    A name starting with "~" matches by substring (for labels OCR reads
+    inconsistently, e.g. "!editorPaymentPaymentcode!"); overlapping hits from
+    the 1x and 2x reads count as one.
+
     Whole OCR lines are tried first; single words split out of longer lines
     (e.g. "No." inside "Item No.") only if no whole line matches.
     near: the name of another, unique label. When the text appears more than
     once (e.g. "VAT" as field label, grid header and total), take the one
     closest to `near`; it must be clearly closer than the others.
     """
+    if name.startswith("~"):
+        hits = []   # words first: a word's box is the label alone, not label + field text
+        words = ocr_find.find([t for t in texts if t.is_word], name[1:], exact=False)
+        for t in words or ocr_find.find([t for t in texts if not t.is_word], name[1:], exact=False):
+            if not any(abs(k.cx - t.cx) < max(k.w, t.w) / 2 and abs(k.cy - t.cy) < max(k.h, t.h) / 2 for k in hits):
+                hits.append(t)
+        if len(hits) != 1:
+            raise LookupError(f"Label containing {name[1:]!r}: found {len(hits)}")
+        return hits[0]
     lines = [t for t in texts if not t.is_word]
     pool = lines if ocr_find.find(lines, name) else [t for t in texts if t.is_word]
+    if not ocr_find.find(pool, name):
+        pool = ocr_find.find_phrase(texts, name)     # label merged with the field's text
+    if near is not None:   # lines and words compete; the one nearest `near` wins
+        pool = ocr_find.dedupe(ocr_find.find(texts, name) + ocr_find.find_phrase(texts, name))
     hits = ocr_find.find(pool, name)
     if near is None or len(hits) <= 1:
         return ocr_find.find_one(pool, name)
@@ -71,23 +88,40 @@ def read_field(point):
     return clipboard.copy_selection()
 
 
-def set_text(label_name, value, same=None, what=None):
+def _go(point, tabs):
+    """Click the field at point, then Tab forward `tabs` times (for a second field
+    that shares one label, e.g. "First Name Last Name" or "ZIP - City")."""
+    inp.click(*point)
+    time.sleep(0.2)
+    for _ in range(tabs):
+        inp.key("tab")
+        time.sleep(0.15)
+
+
+def set_text(label_name, value, same=None, what=None, tabs=0, multiline=False, near=None):
     """Set the text field right of label_name to value; verify by reading it back.
 
     same(read_back, value) decides equality (default: exact text).
+    tabs: the field is that many Tab presses after the one right of the label.
+    multiline: a multi-line box (Tab would insert a tab character), so the
+    field is left with a click on its label instead of Tab.
     """
     same = same or (lambda got, want: got == want)
     what = what or label_name
     got = None
     for attempt in range(1, TRIES + 1):
         shot, texts = snap(f"set_{label_name}")
-        point = field_point(shot, label(texts, label_name))
-        inp.click(*point)
-        time.sleep(0.2)
+        lbl = label(texts, label_name, near=near)
+        point = field_point(shot, lbl)
+        _go(point, tabs)
         clipboard.paste_replace(value)
-        inp.key("tab")             # leave the field so Fakturama takes the value
+        if multiline:              # leave the field so Fakturama takes the value
+            inp.click(*shot.to_screen(lbl.cx, lbl.cy))
+        else:
+            inp.key("tab")
         time.sleep(0.3)
-        got = read_field(point)
+        _go(point, tabs)
+        got = clipboard.copy_selection()
         if got is not None and same(got, value):
             log.info("%s = %r (read back %r)", what, value, got)
             return got
@@ -139,18 +173,26 @@ def choose_popup(anchor_name, options, wanted, what=None, near=None):
         anchor = label(texts, anchor_name, near=near)
         row = band(shot, anchor)
         found = [t for t in row if _option_text(t.text) in options]
-        if len(found) != 1:
-            raise ManualReview(f"{what}: expected one of {options} on the row, found {[t.text for t in row]}")
-        current = _option_text(found[0].text)
-        if current == wanted:
-            log.info("%s = %r (read back)", what, wanted)
-            return
-        inp.click(*shot.to_screen(found[0].cx, found[0].cy))
+        if len(found) > 1:
+            raise ManualReview(f"{what}: more than one option text on the row: {[t.text for t in row]}")
+        if found:
+            current = _option_text(found[0].text)
+            if current == wanted:
+                log.info("%s = %r (read back)", what, wanted)
+                return
+            target = found[0]
+            inp.click(*shot.to_screen(target.cx, target.cy))
+        else:
+            # empty or unreadable value (e.g. '---'): open the pop-up just right of its label
+            current = "(unreadable)"
+            target = anchor
+            inp.click(*field_point(shot, anchor))
         time.sleep(0.6)
         shot2 = screen.capture(name=f"popup_{anchor_name}_open")
         # the open menu is drawn around the pop-up: look only in that area
+        x0 = target.x - 4 * anchor.h if found else anchor.right
         area = ocr_find.read_upscaled(
-            shot2.path, (found[0].x - 4 * anchor.h, found[0].y - 12 * anchor.h, 30 * anchor.h, 24 * anchor.h), 2)
+            shot2.path, (x0, target.y - 12 * anchor.h, 30 * anchor.h, 24 * anchor.h), 2)
         hits = [t for t in area if _option_text(t.text) == wanted]
         if len(hits) != 1:
             inp.key("escape")
@@ -159,6 +201,33 @@ def choose_popup(anchor_name, options, wanted, what=None, near=None):
         time.sleep(0.5)
         log.info("%s: chose %r (was %r), verifying", what, wanted, current)
     raise ManualReview(f"{what}: could not select {wanted!r}; still shows {current!r}")
+
+
+def choose_popup_by_typing(anchor_name, current_hint, wanted, what=None, near=None):
+    """For long native pop-up lists (e.g. Country): open the pop-up, type the
+    wanted entry's name (the menu jumps to it), press Return, then read the
+    pop-up back by OCR. current_hint: text the pop-up may show now (it is
+    found as the text right of the anchor on its row)."""
+    what = what or anchor_name
+    for attempt in range(1, TRIES + 1):
+        shot, texts = snap(f"popup_{anchor_name}")
+        anchor = label(texts, anchor_name, near=near)
+        row = band(shot, anchor)
+        if any(ocr_find.norm(t.text) == ocr_find.norm(wanted) for t in row):
+            log.info("%s = %r (read back)", what, wanted)
+            return
+        if row:   # the left-most text on the row, right of the label: the pop-up
+            log.info("%s: shows %r, choosing %r by typing", what, row[0].text, wanted)
+            inp.click(*shot.to_screen(row[0].cx, row[0].cy))
+        else:     # empty pop-up: open it just right of its label
+            log.info("%s: empty, choosing %r by typing", what, wanted)
+            inp.click(*field_point(shot, anchor))
+        time.sleep(0.7)
+        inp.type_keys(wanted)
+        time.sleep(0.4)
+        inp.key("return")
+        time.sleep(0.5)
+    raise ManualReview(f"{what}: could not select {wanted!r}")
 
 
 # ---- tabs ----------------------------------------------------------------
@@ -171,3 +240,18 @@ def wait_for_tab(contains, timeout=8.0):
     if not title:
         raise ManualReview(f"Tab '{contains}' did not appear; open tabs: {app.tab_titles()}")
     return title
+
+
+def show_tab(contains):
+    """Bring the editor tab whose title contains `contains` to the front.
+    AXPress on SWT tabs does nothing, so click the tab's AX frame; read back
+    = the tab reports itself selected (AXValue 1)."""
+    tabs = [t for t in app.find(role="AXRadioButton") if contains in app.ax_name(t)]
+    if len(tabs) != 1:
+        raise ManualReview(f"Expected one tab containing {contains!r}, open tabs: {app.tab_titles()}")
+    x, y, w, h = app.frame(tabs[0])
+    inp.click(x + w / 2, y + h / 2)
+    time.sleep(0.6)
+    if app.ax_get(tabs[0], "AXValue") != 1:
+        raise ManualReview(f"Tab {contains!r} did not come to the front")
+    log.info("tab %r in front", app.ax_name(tabs[0]))

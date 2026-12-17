@@ -34,8 +34,16 @@ def search_documents(text):
     form.set_text("Search:", text, what="Documents search")
     time.sleep(1.0)
     shot, texts = form.snap("documents_search")
-    rows, _ = grid.column_cells(texts, "Document")
-    return [r.text.strip() for r in rows if r.text.strip()]
+    rows, (_, _, header) = grid.column_cells(texts, "Document")
+    # the Documents panel floats over the editor: text further down (e.g. the
+    # Order's "Total Gross") is not a row. Rows follow the header without a gap.
+    listed, last = [], header
+    for r in rows:
+        if r.cy - last.cy > 2.5 * header.h:
+            break
+        listed.append(r)
+        last = r
+    return [r.text.strip() for r in listed if r.text.strip()]
 
 
 def run(order):

@@ -63,19 +63,42 @@ def _crop_of(win, shot):
     return ((fx - shot.win_x) * shot.scale, (fy - shot.win_y) * shot.scale, fw * shot.scale, fh * shot.scale)
 
 
-def _borders(xs, align, pad):
-    """Column borders: halfway between centred headers, or just left of left-aligned ones."""
+def separators(path, x0, x1, cy, hh):
+    """x of the dark vertical lines between header cells: pixel columns that
+    are dark over (almost) the whole height of the header text."""
+    import cv2
+
+    img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+    band = img[int(cy - 0.3 * hh):int(cy + 0.3 * hh), int(max(x0, 0)):int(min(x1, img.shape[1]))]
+    dark = (band < 150).mean(axis=0) >= 0.9
+    xs, out = [i for i, d in enumerate(dark) if d], []
+    for i in xs:                       # one x per run of neighbouring dark columns
+        if not out or i - out[-1][-1] > 2:
+            out.append([i])
+        else:
+            out[-1].append(i)
+    return [x0 + sum(run) / len(run) for run in out]
+
+
+def _borders(xs, align, pad, seps=()):
+    """Column borders: the separator line between two centred headers (cells
+    are left-aligned under centred headers, so the midpoint can be wrong);
+    else halfway. Left-aligned headers: just left of the next header."""
     if align == "left":
         return [x - pad for x in xs[1:]]
-    return [(a + b) / 2 for a, b in zip(xs, xs[1:])]
+    out = []
+    for a, b in zip(xs, xs[1:]):
+        between = [x for x in seps if a < x < b]
+        out.append(between[0] if len(between) == 1 else (a + b) / 2)
+    return out
 
 
-def _assign(texts, centres, align="centre"):
+def _assign(texts, centres, align="centre", seps=()):
     """Map OCR texts of one row to columns. A text spanning two columns is split into words."""
     names = [n for n, _ in centres]
     xs = [x for _, x in centres]
     pad = (sorted(t.h for t in texts)[len(texts) // 2] / 2) if texts else 0
-    borders = _borders(xs, align, pad)
+    borders = _borders(xs, align, pad, seps)
 
     def column_at(x):
         for name, border in zip(names, borders):
@@ -148,8 +171,14 @@ def read_rows(win, anchor_header, id_header, expected, align="centre"):
     header = anchors[0]
 
     # 1) all headers, from a 3x strip of the header row; their own boxes are precise
-    strip = ocr_find.read_upscaled(shot.path, (crop[0], header.cy - header.h, crop[2], 2 * header.h), 3, words=True)
-    centres = header_centres(strip, expected, align)
+    # +-0.6 row: row 1 sits right under the header and must stay out of the strip
+    box = (crop[0], header.cy - 0.6 * header.h, crop[2], 1.2 * header.h)
+    try:
+        strip = ocr_find.read_upscaled(shot.path, box, 3, words=True)
+        centres = header_centres(strip, expected, align)
+    except ManualReview:   # one misread ("Companv"): the 2x read usually gets it
+        strip = ocr_find.read_upscaled(shot.path, box, 2, words=True)
+        centres = header_centres(strip, expected, align)
     hdr_tokens = [t for t in strip if same_token(t.text, anchor_header.split()[0])]
     hh = min(t.h for t in hdr_tokens) if hdr_tokens else header.h      # text height in this list
     header_cy = hdr_tokens[0].cy if hdr_tokens else header.cy
@@ -163,18 +192,22 @@ def read_rows(win, anchor_header, id_header, expected, align="centre"):
         id_left, id_x = xs[i] - width / 2, xs[i]
 
     # 2) one anchor per row: a narrow 3x strip of the ID column below the header
-    col = (id_left, header_cy + 0.7 * hh, width, crop[1] + crop[3] - header_cy - 0.7 * hh)
-    ids = sorted(ocr_find.read_upscaled(shot.path, col, 3), key=lambda t: t.cy)
+    #    (starts at the header text's bottom: row 1 can sit right under it)
+    col = (id_left, header_cy + 0.5 * hh, width, crop[1] + crop[3] - header_cy - 0.5 * hh)
+    ids = sorted((t for t in ocr_find.read_upscaled(shot.path, col, 3)
+                  if not same_token(t.text, id_header) and t.cy > header_cy + 0.6 * hh), key=lambda t: t.cy)
     rows = []
     for t in ids:
         if not rows or t.cy - rows[-1] > 0.6 * hh:
             rows.append(t.cy)
 
+    seps = separators(shot.path, crop[0], crop[0] + crop[2], header_cy, hh)
+
     # 3) read each row as a 3x strip
     out = []
     for cy in rows:
         texts = ocr_find.read_upscaled(shot.path, (crop[0], cy - 0.7 * hh, crop[2], 1.4 * hh), 3, words=True)
-        out.append(Row(_assign(texts, centres, align), shot.to_screen(id_x, cy)))
+        out.append(Row(_assign(texts, centres, align, seps), shot.to_screen(id_x, cy)))
     return out
 
 
@@ -183,8 +216,10 @@ def choose(win, row):
     from driver.wait import wait_until
 
     inp.click(*row.point)
-    time.sleep(0.3)
-    app.press(app.find_one(role="AXButton", name="OK", root=win))
+    time.sleep(0.5)
+    # a real click on OK: AXPress closes the dialog without applying the row
+    x, y, w, h = app.frame(app.find_one(role="AXButton", name="OK", root=win))
+    inp.click(x + w / 2, y + h / 2)
     title = app.ax_name(win)
     if not wait_until(lambda: title not in app.window_titles(), 5):
         raise ManualReview(f"Dialog '{title}' did not close after OK")

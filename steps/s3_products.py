@@ -99,14 +99,13 @@ def complete_line(row, item):
     # Fakturama shows a line discount as negative ("-10.00 %"): compare the size
     grid.set_and_verify("Discount", row, str(item.discount_pct), same=lambda got, want: abs(got) == abs(want))
     shot, texts = grid_snapshot(f"line{row}_check")
-    vat_cells, _ = grid.column_cells(texts, "VAT")
-    price_cells, _ = grid.column_cells(texts, "Price")
-    vat_text = vat_cells[row - 1].text
+    vat_text = grid.cell_text(shot, texts, "VAT", row)
     if f"{item.vat_pct.normalize()}" not in vat_text:
         raise ManualReview(f"Line {row} VAT shows {vat_text!r}, expected {item.vat_pct}%")
-    price = grid.to_decimal(price_cells[row - 1].text)
+    price_text = grid.cell_text(shot, texts, "Price", row)
+    price = grid.to_decimal(price_text)
     if price != line_net(item):
-        raise ManualReview(f"Line {row} Price shows {price_cells[row - 1].text!r}, expected {line_net(item)}")
+        raise ManualReview(f"Line {row} Price shows {price_text!r}, expected {line_net(item)}")
     log.info("Line %d complete: %s qty %s x %s -%s%% VAT %r = %s", row, item.sku, item.qty, item.unit_net,
              item.discount_pct, vat_text, price)
 

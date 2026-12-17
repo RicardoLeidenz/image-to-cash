@@ -66,13 +66,24 @@ def activate(timeout=3.0):
         while time.time() < deadline:
             if is_frontmost():
                 return
-            time.sleep(0.05)
+            _spin_run_loop(0.05)
     front = NSWorkspace.sharedWorkspace().frontmostApplication()
     raise RuntimeError(
         f"{APP_NAME} could not be brought to the front ({front.localizedName() if front else '?'} is in front). "
         "macOS refuses while you are using another app: leave the Mac alone during a run. "
         "Nothing was typed into the other app."
     )
+
+
+def _spin_run_loop(seconds):
+    """Wait while letting macOS deliver pending events to this process.
+
+    A plain time.sleep() never runs the event loop, so an activation request
+    can sit undelivered until the script exits.
+    """
+    from Foundation import NSDate, NSRunLoop
+
+    NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(seconds))
 
 
 def is_frontmost():

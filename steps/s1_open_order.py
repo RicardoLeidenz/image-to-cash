@@ -15,10 +15,14 @@ log = logging.getLogger("s1")
 
 
 def run(order):
-    app.toolbar("Order")
-    tab = form.wait_for_tab("New Order")
-    time.sleep(0.8)
-    log.info("Opened tab %r", tab)
+    if app.tab_titles().count("New Order") == 1:   # an untouched one is already open: use it
+        tab = "New Order"
+    else:
+        app.toolbar("Order")
+        tab = form.wait_for_tab("New Order")
+        time.sleep(0.8)
+    form.show_tab("New Order")
+    log.info("Using tab %r", tab)
 
     shot, texts = form.snap("new_order")
     number = form.read_field(form.field_point(shot, form.label(texts, "No.")))

@@ -155,13 +155,35 @@ def _split_words(candidate, line, width, height, off_x, off_y):
 
 
 def norm(s):
-    return " ".join(s.split()).lower()
+    """Compare-friendly text: lower case, single spaces, one kind of dash without
+    spaces around it (OCR reads "ZIP - City" as "ZIP-City" or "ZIP – City")."""
+    import re
+
+    s = " ".join(s.split()).lower().replace("–", "-").replace("—", "-")
+    return re.sub(r"\s*-\s*", "-", s)
 
 
 def find(texts, target, exact=True):
     """All OCR lines equal to target (or containing it, if exact=False)."""
     t = norm(target)
     return [r for r in texts if (norm(r.text) == t if exact else t in norm(r.text))]
+
+
+def find_phrase(texts, target):
+    """A label merged with neighbouring text ("ZIP - City 10117"): find its words as
+    a consecutive run on one line and return one Text spanning just those words."""
+    want = norm(target)
+    words = [t for t in texts if t.is_word]
+    hits = []
+    for first in words:
+        row = sorted((w for w in words if abs(w.cy - first.cy) < first.h / 2 and w.x >= first.x), key=lambda w: w.x)
+        for n in range(1, min(6, len(row)) + 1):
+            run = row[:n]
+            if norm(" ".join(w.text for w in run)) == want:
+                x, y = run[0].x, min(w.y for w in run)
+                hits.append(Text(target, x, y, run[-1].right - x, max(w.bottom for w in run) - y, is_word=True))
+                break
+    return dedupe(hits)
 
 
 def find_one(texts, target, exact=True):

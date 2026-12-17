@@ -14,7 +14,7 @@ from driver import clipboard, form, icon_find, input as inp, ocr_find, table
 from review import ManualReview
 
 log = logging.getLogger("s2")
-COLUMNS = ["No.", "First Name", "Name", "Company", "ZIP", "City"]
+COLUMNS = ["No.", "First Name", "Name", "Company", "ZIP", "City", "address type"]   # "address type" bounds City
 
 
 def norm(text):
@@ -26,15 +26,23 @@ def wanted_cells(debtor):
             "ZIP": debtor.billing.zip, "City": debtor.billing.city}
 
 
+def cell_matches(got, want):
+    """Equal, or cut off by a narrow column ("Northstar O...") and a prefix of want."""
+    if got == want:
+        return True
+    cut = got.rstrip(".…").strip()
+    return cut != got and len(cut) >= 4 and want.startswith(cut)
+
+
 def classify(rows, debtor):
     """Split dialog rows into exact matches and conflicts (same Company, other details differ)."""
     want = {k: norm(v) for k, v in wanted_cells(debtor).items()}
     exact, conflicts = [], []
     for row in rows:
         got = {k: norm(row.cells.get(k)) for k in want}
-        if got == want:
+        if all(cell_matches(got[k], want[k]) for k in want):
             exact.append(row)
-        elif got["Company"] == want["Company"]:
+        elif cell_matches(got["Company"], want["Company"]):
             conflicts.append(row)
     return exact, conflicts
 
@@ -72,13 +80,19 @@ def try_select(debtor):
 def read_address_tab(tab_text):
     """Click an address tab of the Order (found by OCR) and copy the text box under it."""
     shot, texts = form.snap("address_tab")
-    tabs = ocr_find.find(texts, tab_text, exact=False)
-    tabs = [t for t in tabs if not t.is_word] or tabs
+    # the tab's own words: OCR can merge both tab labels into one line
+    # ("Invoice addr. Delivery addr."), whose centre is on the wrong tab
+    tabs = ocr_find.find(texts, tab_text) + ocr_find.find_phrase(texts, tab_text)
+    merged = []   # the 1x and 2x reads can return the same tab with slightly different text
+    for t in tabs:
+        if not any(abs(m.cx - t.cx) < m.w / 2 and abs(m.cy - t.cy) < m.h / 2 for m in merged):
+            merged.append(t)
+    tabs = merged
     if len(tabs) != 1:
         raise ManualReview(f"Order address tab '{tab_text}' found {len(tabs)} times")
     tab = tabs[0]
     inp.click(*shot.to_screen(tab.cx, tab.cy))
-    time.sleep(0.4)
+    time.sleep(1.0)
     text = form.read_field(shot.to_screen(tab.cx, tab.bottom + 1.5 * tab.h))
     if text is None:
         raise ManualReview(f"The {tab_text} box on the Order is empty or could not be copied")
@@ -88,9 +102,14 @@ def read_address_tab(tab_text):
 def check_address(text, debtor, address, which):
     """Every part of the expected address must appear in the Order's address text."""
     flat = norm(text.replace("\r", "\n"))
-    parts = [debtor.company if which == "Invoice" else address.name,
-             f"{debtor.first_name} {debtor.last_name}" if which == "Invoice" else None,
+    # Fakturama writes the company and contact as the first lines of BOTH
+    # addresses; the delivery site name ("additional name") is stored on the
+    # Debtor but not printed in the Order's box, so it is only warned about.
+    parts = [debtor.company, f"{debtor.first_name} {debtor.last_name}",
              address.street, address.zip, address.city]
+    if which != "Invoice" and norm(address.name) not in flat:
+        log.warning("%s address on the Order does not show the site name %r (Fakturama format)",
+                    which, address.name)
     missing = [p for p in parts if p and norm(p) not in flat]
     if missing:
         raise ManualReview(f"{which} address on the Order is missing {missing}: {text!r}")
@@ -98,9 +117,9 @@ def check_address(text, debtor, address, which):
 
 
 def verify_addresses(debtor):
-    check_address(read_address_tab("Invoice addr"), debtor, debtor.billing, "Invoice")
+    check_address(read_address_tab("Invoice addr."), debtor, debtor.billing, "Invoice")
     if not debtor.same_addresses:
-        check_address(read_address_tab("Delivery addr"), debtor, debtor.delivery, "Delivery")
+        check_address(read_address_tab("Delivery addr."), debtor, debtor.delivery, "Delivery")
 
 
 def run(order):
