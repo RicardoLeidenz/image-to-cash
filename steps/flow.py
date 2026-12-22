@@ -28,7 +28,16 @@ def run_flow(order, run_dir, until=None):
     with clipboard.Preserved():          # the user's clipboard is restored afterwards
         for number, (title, step) in enumerate(STEPS):
             log.info("=== Step %s", title)
-            step(order)
+            try:
+                step(order)
+            except Exception:
+                # leave Fakturama as a person would find it: a maximized
+                # Documents panel would start the next run in an odd layout
+                try:
+                    s0_guard.restore_documents()
+                except Exception as e:
+                    log.warning("could not restore the Documents panel: %s", e)
+                raise
             if until is not None and number >= until:
                 log.info("Stopping after step %d as requested (--until)", number)
                 return

@@ -8,10 +8,17 @@ The grid is invisible to accessibility, so it is found with OCR:
 A double-click opens the cell editor; the clipboard reads the value back.
 Positions come from the screenshot just taken and are used once.
 """
+import logging
+import re
 import time
 from decimal import Decimal, InvalidOperation
 
 from driver import clipboard, input as inp, ocr_find, screen
+
+log = logging.getLogger("grid")
+
+# a money cell: "$458.00", "-$12.50", "1,234.56" (exactly two decimals)
+MONEY = r"-?\$?-?\d[\d,]*\.\d\d"
 
 
 def grid_texts(shot):
@@ -66,7 +73,10 @@ def column_cells(texts, header_name):
     across two columns is ignored (its single words are used instead).
     """
     left, right, header = column_span(texts, header_name)
-    pad = header.h / 2
+    # a full line height of slack: a selected row's text can start ~15 px left
+    # of its header (2026-12-21, "KBD-ERG..."); the neighbouring column's
+    # right-aligned numbers still end well outside it
+    pad = header.h
     inside = sorted(
         (t for t in texts if t.cy > header.bottom and t.x >= left - pad and t.right <= right + pad),
         key=lambda t: t.y,
@@ -117,10 +127,15 @@ def cell_point(shot, texts, header_name, row):
     return shot.to_screen((left + right) / 2, cell.cy)
 
 
-def cell_text(shot, texts, header_name, row, row_header="Item No."):
+def cell_text(shot, texts, header_name, row, row_header="Item No.", shape=None):
     """OCR text of one cell, read from an enlarged crop of exactly that cell.
     The row's height comes from the row_header column (its cells are always
-    filled), so a cell OCR skipped in the full-page read cannot shift rows."""
+    filled), so a cell OCR skipped in the full-page read cannot shift rows.
+    shape: a regex the text must match (e.g. a document number). When the 3x
+    read does not, the crop is read at other sizes and the first read that
+    does is used (2026-12-21: "PO000006" read as "9000000d" at 2x and 3x,
+    correctly at 1x and 4x). Callers still compare the text with what they
+    expect, so a wrong read can only stop the run."""
     left, right, header = column_span(texts, header_name)
     rows, _ = column_cells(texts, row_header)
     if row > len(rows):
@@ -135,8 +150,24 @@ def cell_text(shot, texts, header_name, row, row_header="Item No."):
         cell = 255 - cell
     path = shot.path.replace(".png", f"_cell_{header_name.strip('.')}_{row}.png")
     cv2.imwrite(path, cell)
-    found = ocr_find.read_upscaled(path, None, 3)
-    return " ".join(t.text for t in sorted(found, key=lambda t: t.x)).strip()
+    first = None
+    for factor in (3, 4, 2, 1) if shape else (3,):
+        found = sorted(ocr_find.read_upscaled(path, None, factor), key=lambda t: t.x)
+        text = " ".join(t.text for t in found).strip()
+        if first is None:
+            first = text
+        # a missed neighbour header widens the crop into the next columns
+        # (2026-12-21): the leftmost piece with the shape is this cell
+        shaped = [t.text.strip() for t in found if shape and re.fullmatch(shape, t.text.strip())]
+        if shaped:
+            text = shaped[0]
+        if shape is None or re.fullmatch(shape, text):
+            if text != first:
+                log.info("cell %s row %d: 3x read %r has the wrong shape, %dx read %r used",
+                         header_name, row, first, factor, text)
+            return text
+    log.warning("cell %s row %d: no read has the expected shape; 3x read %r", header_name, row, first)
+    return first
 
 
 def to_decimal(text):

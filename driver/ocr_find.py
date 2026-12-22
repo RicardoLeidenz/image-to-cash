@@ -132,10 +132,13 @@ def read(image_path, crop=None, contrast=False, words=False):
 
 def dedupe(texts):
     """Vision sometimes returns overlapping observations of the same text.
-    Keep one of any two texts with the same content whose boxes overlap."""
+    Keep one of any two texts with the same content whose boxes overlap.
+    "Same content" uses label_key: the 1x and 2x reads of one label can differ
+    only by y/v ("Country" and "Countrv"), and they are still one label. A
+    kept data value is still compared strictly later, so a wrong one stops the run."""
     kept = []
     for t in texts:
-        if not any(norm(k.text) == norm(t.text) and abs(k.cx - t.cx) < max(k.w, t.w) / 2
+        if not any(label_key(k.text) == label_key(t.text) and abs(k.cx - t.cx) < max(k.w, t.w) / 2
                    and abs(k.cy - t.cy) < max(k.h, t.h) / 2 for k in kept):
             kept.append(t)
     return kept
@@ -163,23 +166,35 @@ def norm(s):
     return re.sub(r"\s*-\s*", "-", s)
 
 
+def label_key(s):
+    """norm() for finding UI text on screen (labels, headers, list entries).
+
+    Apple Vision reads a small "y" as "v" at some screen sizes ("Citv",
+    "Countrv"; seen 2026-12-21 on a full-size Retina window), so here the two
+    letters count as one. Only for locating text: data such as a Debtor's
+    name is still compared with the strict norm(), so "Maver" never matches
+    "Mayer". Any other misread still stops the run.
+    """
+    return norm(s).replace("v", "y")
+
+
 def find(texts, target, exact=True):
     """All OCR lines equal to target (or containing it, if exact=False)."""
-    t = norm(target)
-    return [r for r in texts if (norm(r.text) == t if exact else t in norm(r.text))]
+    t = label_key(target)
+    return [r for r in texts if (label_key(r.text) == t if exact else t in label_key(r.text))]
 
 
 def find_phrase(texts, target):
     """A label merged with neighbouring text ("ZIP - City 10117"): find its words as
     a consecutive run on one line and return one Text spanning just those words."""
-    want = norm(target)
+    want = label_key(target)
     words = [t for t in texts if t.is_word]
     hits = []
     for first in words:
         row = sorted((w for w in words if abs(w.cy - first.cy) < first.h / 2 and w.x >= first.x), key=lambda w: w.x)
         for n in range(1, min(6, len(row)) + 1):
             run = row[:n]
-            if norm(" ".join(w.text for w in run)) == want:
+            if label_key(" ".join(w.text for w in run)) == want:
                 x, y = run[0].x, min(w.y for w in run)
                 hits.append(Text(target, x, y, run[-1].right - x, max(w.bottom for w in run) - y, is_word=True))
                 break

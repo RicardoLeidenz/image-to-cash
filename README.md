@@ -7,11 +7,17 @@ the plan.
 
 **Result.** On a fresh Fakturama workspace, one run takes about 5 minutes. It creates the
 payment method, the Debtor (with separate invoice and delivery addresses) and both Products,
-then builds, saves and proves Order PO000002. It then creates Invoice INV000002 from it, marks
+then builds, saves and proves Order PO000001. It then creates Invoice INV000001 from it, marks
 it paid (Bank Transfer, 2026-07-18, 678.30), saves it and proves it by reopening. A second run
 with the same image stops at the duplicate guard. The last full runs passed both with a
 full-screen window and starting from a narrow one (853 × 968 points), with no errors in
 Fakturama's own error log.
+
+**After submission (2026-12-21).** I tested four more order images of my own, run one after
+another on the same workspace, so they reuse what earlier runs saved: a returning customer,
+an existing customer with two addresses, a saved product at a different price, a second VAT
+rate. All four now pass end to end. The fixes they needed are in one labelled commit; see
+[Post-submission hardening](#post-submission-hardening-2026-12-21).
 
 ![Reopened Invoice, paid](docs/screenshots/11_reopened_invoice_paid.png)
 
@@ -41,7 +47,7 @@ Fakturama's own error log.
 | 1 | `s1_open_order.py` | New Order: date, Cust.Ref., Net, With VAT read back; editor fully visible |
 | 2 | `s2_debtor.py`, `create_debtor.py`, `payment_method.py` | Debtor selected by exact match, or created (payment method first) and selected back |
 | 2b | `s2b_early_save.py` | Order saved once, then both address boxes copied and compared with the image |
-| 3 | `s3_products.py`, `create_product.py`, `vat.py` | VAT by percentage; each Product selected or created; Qty, U.Price, Discount read back per cell; line VAT and Price checked |
+| 3 | `s3_products.py`, `create_product.py`, `vat.py` | VAT reused only if named "VAT n%" with that value (spec 3.5); each Product selected or created; Qty, U.Price, Discount read back per cell; line VAT and Price checked |
 | 4 | `s4_save_order.py`, `totals.py` | Totals checked, Order saved, listed exactly once, reopened, lines and totals read again; follow-up Invoice opened |
 | 5 | `s5_invoice.py` | Copied fields, lines and totals checked; Bank Transfer, paid, date, value set; saved, listed once, Order still listed; reopened Invoice reads paid |
 
@@ -66,7 +72,7 @@ the database, but it does create real records.
 ```bash
 .venv/bin/python run.py "path/to/SALES ORDER INPUT.png" --dry-run   # extract and check only
 .venv/bin/python run.py "path/to/SALES ORDER INPUT.png"             # full run (Fakturama open)
-.venv/bin/python -m pytest                                          # 18 tests
+.venv/bin/python -m pytest                                          # 37 tests
 .venv/bin/python tools/annotate.py runs/<timestamp>                 # rebuild docs/screenshots
 ```
 
@@ -139,6 +145,12 @@ own screenshots. Red boxes mark the values that were checked.
   out past the main window is included in a window screenshot, so screenshots cover the
   union of Fakturama's windows as a screen region. As a safety net, any click outside
   Fakturama's own windows is refused.
+- **Documents list.** Fakturama opens it in whatever shape it likes: a narrow column with cut-off
+  numbers, or a strip along the bottom that hides when the focus moves. So it is always
+  maximized while it is read, then restored, and the editor is maximized again.
+- **Returning customers.** Opening a document of a customer with an earlier Invoice shows an
+  "Information" notice ("... has already ordered 1 times in the past") that blocks the editor.
+  Only this known notice is closed (its text is logged); any other one stops the run.
 - **Defaults are wrong for this order**, as the plan expected: a new Order starts as
   Gross, and ticking "paid" fills in the full total by itself. Net, the payment method, the
   date and the value are all set explicitly and read back.
@@ -155,8 +167,8 @@ own screenshots. Red boxes mark the values that were checked.
   document-level discounts, Gross orders and multi-page orders are not handled; the totals
   check would stop the run.
 - **Windows / UIA driver.** Only the macOS driver exists.
-- **Recording.** I provide annotated screenshots and per-step run screenshots instead of a
-  video.
+- **Recording in the repository.** A screen recording of a full run on a fresh workspace was
+  made on 2026-12-21 (5 min 16 s) and is shared separately, not committed.
 - **Fakturama's error panel** is not read during the run. Unexpected windows during a save
   stop the run, and the reopened record decides.
 
@@ -168,11 +180,32 @@ own screenshots. Red boxes mark the values that were checked.
 2. **Resume instead of stop.** Write a small checkpoint file after each proven step (the
    Order number, the created records), and teach the guard to continue from the last proven
    step instead of stopping.
-3. **More inputs.** Test a few more order images (another layout, shipping costs, an unpaid
-   order, a multi-page order) and add them as golden tests. Today the parser has seen exactly
-   one image.
+3. **More inputs.** Test order images with another layout, shipping costs, an unpaid order or
+   several pages, and add them as golden tests. So far the parser has seen five images, all
+   with the same layout.
 4. **Speed.** A run takes about 5 minutes, much of it spent on full-screen OCR. Reading only
    the region around the expected label is the obvious next speed-up.
+
+## Post-submission hardening (2026-12-21)
+
+Four extra order images, run in a row on one workspace, plus a fresh-workspace run of the
+original. Each problem below stopped a run (the program refused to guess) or, for the
+delivery address, was found while reading the code. In the runs I checked, no wrong value
+was saved; a stop could leave an unfinished Order to delete by hand (no resume yet). Each
+fix was replayed on the saved screenshots of earlier runs before it was trusted.
+
+| Problem | Fix |
+|---|---|
+| Two 19% VAT rates ("VAT 19%", "MwSt. 19%") | Spec 3.5 rule: exact name "VAT n%" and value n% |
+| A Debtor whose main address is the delivery address would look like a conflict | The picker row's ZIP and City are compared with the address its "address type" names; the Order shows "Invoice addr." or "Delivery addr." |
+| Fakturama's "already ordered" notice blocked the reopened Order | Known notice closed with OK and logged; any other notice stops |
+| OCR misreads: "PO000006" as "9000000d", "$458.00" as "$458.001" | Document numbers and prices must have their shape; else the cell is read again at other sizes, and still compared exactly |
+| Labels missed or garbled by the full-page read ("Discount", "VAT", "Search:", "Description", "Create a follow-up document") | Enlarged reads of the area that must hold them (totals block, header row, around the anchor label) |
+| A grid header or "Total" inside "Total Net" taken for a totals label | Totals labels only from the totals block; a label is never part of its anchor |
+| A last name touching a column divider was dropped ("Hoffmann"), so a known Debtor looked like a conflict | A lone word crossing a column border is placed by its centre |
+| A toolbar icon counted as a payment-method row | List rows must have text in the Name column |
+| OCR reads "y" as "v" in labels ("Citv", "Countrv") | Label lookups treat y and v alike; data comparisons stay strict |
+| A product name cut off in the picker ("CHR-ERG...") | Accepted only as a prefix of the SKU, then proven by the Order line's Item No. |
 
 ## Repository layout
 
@@ -183,7 +216,8 @@ extract/          OCR, parser, data model, cross-checks
 driver/           macOS only: app/accessibility, screenshots, OCR finders, input,
                   clipboard, form fields, grid cells, dialog lists, icons
 steps/            one file per spec step, plus creation branches and shared checks
-tests/            golden extraction test and arithmetic failure cases
+tests/            golden extraction test, arithmetic failure cases, OCR label and
+                  matching rules (VAT, Debtor rows, dialog cells)
 spikes/           block 1 grid spike (edit and read back a grid cell)
 tools/annotate.py builds docs/screenshots from a run folder
 assets/icons/     the small icon templates

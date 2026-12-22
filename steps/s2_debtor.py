@@ -3,7 +3,8 @@
 2.1 Click the upper existing-contact icon beside Addresses (never the green +).
 2.2 Search the Company, wait for the list.
 2.3 Exact match = visible Company, First Name, Name, ZIP and City all equal the
-    image. One exact row -> select + OK. Ambiguous/conflicting -> manual review.
+    image (ZIP and City of the address the row's "address type" names:
+    Invoice/billing or Delivery). One exact row -> select + OK. Ambiguous/conflicting -> manual review.
     None -> Cancel and create (create branch: create_debtor, block 6).
 2.4 Confirm the Order's Invoice address and Delivery address match the image.
 """
@@ -21,9 +22,24 @@ def norm(text):
     return " ".join((text or "").split()).casefold()
 
 
-def wanted_cells(debtor):
+def wanted_cells(debtor, address):
     return {"Company": debtor.company, "First Name": debtor.first_name, "Name": debtor.last_name,
-            "ZIP": debtor.billing.zip, "City": debtor.billing.city}
+            "ZIP": address.zip, "City": address.city}
+
+
+def row_addresses(row, debtor):
+    """The image addresses a picker row may show. The row's ZIP and City are
+    those of the contact's main address, whose 'address type' says which one:
+    BILLING / "Invoice addr." or DELIVERY / "Delivery addr.". An unreadable
+    type falls back to the billing address (Fakturama's default)."""
+    kind = norm(row.cells.get("address type"))
+    billing = "billing" in kind or "invoice" in kind
+    delivery = "delivery" in kind
+    if delivery and not billing:
+        return [debtor.delivery]
+    if delivery and billing:      # one address for both: it must equal both
+        return [debtor.billing, debtor.delivery]
+    return [debtor.billing]
 
 
 def cell_matches(got, want):
@@ -36,13 +52,13 @@ def cell_matches(got, want):
 
 def classify(rows, debtor):
     """Split dialog rows into exact matches and conflicts (same Company, other details differ)."""
-    want = {k: norm(v) for k, v in wanted_cells(debtor).items()}
     exact, conflicts = [], []
     for row in rows:
-        got = {k: norm(row.cells.get(k)) for k in want}
-        if all(cell_matches(got[k], want[k]) for k in want):
+        wants = [{k: norm(v) for k, v in wanted_cells(debtor, a).items()} for a in row_addresses(row, debtor)]
+        got = {k: norm(row.cells.get(k)) for k in wants[0]}
+        if all(cell_matches(got[k], w[k]) for w in wants for k in w):
             exact.append(row)
-        elif cell_matches(got["Company"], want["Company"]):
+        elif cell_matches(got["Company"], wants[0]["Company"]):
             conflicts.append(row)
     return exact, conflicts
 
@@ -77,17 +93,26 @@ def try_select(debtor):
     return True
 
 
-def read_address_tab(tab_text):
-    """Click an address tab of the Order (found by OCR) and copy the text box under it."""
+def read_address_tab(tab_text, required=True):
+    """Click an address tab of the Order (found by OCR) and copy the text box under it.
+    Not required and not on screen: None."""
     shot, texts = form.snap("address_tab")
     # the tab's own words: OCR can merge both tab labels into one line
     # ("Invoice addr. Delivery addr."), whose centre is on the wrong tab
     tabs = ocr_find.find(texts, tab_text) + ocr_find.find_phrase(texts, tab_text)
+    if not tabs:
+        # the small tab label can be missed by the full-page reads (2026-12-21):
+        # read the enlarged strip right of the "Addresses" label instead
+        strip = form.band(shot, form.label(texts, "Addresses"), words=True)
+        tabs = ocr_find.find(strip, tab_text) + ocr_find.find_phrase(strip, tab_text)
     merged = []   # the 1x and 2x reads can return the same tab with slightly different text
     for t in tabs:
         if not any(abs(m.cx - t.cx) < m.w / 2 and abs(m.cy - t.cy) < m.h / 2 for m in merged):
             merged.append(t)
     tabs = merged
+    if not tabs and not required:
+        log.info("No '%s' tab on the document", tab_text)
+        return None
     if len(tabs) != 1:
         raise ManualReview(f"Order address tab '{tab_text}' found {len(tabs)} times")
     tab = tabs[0]
@@ -117,9 +142,21 @@ def check_address(text, debtor, address, which):
 
 
 def verify_addresses(debtor):
-    check_address(read_address_tab("Invoice addr."), debtor, debtor.billing, "Invoice")
+    """Two different addresses: both tabs must be there and match. One address:
+    the document shows a single tab, "Invoice addr." or "Delivery addr."
+    depending on the address type; whichever is there must match."""
     if not debtor.same_addresses:
+        check_address(read_address_tab("Invoice addr."), debtor, debtor.billing, "Invoice")
         check_address(read_address_tab("Delivery addr."), debtor, debtor.delivery, "Delivery")
+        return
+    found = 0
+    for tab, which in (("Invoice addr.", "Invoice"), ("Delivery addr.", "Delivery")):
+        text = read_address_tab(tab, required=False)
+        if text is not None:
+            check_address(text, debtor, debtor.billing, which)
+            found += 1
+    if not found:
+        raise ManualReview("No 'Invoice addr.' or 'Delivery addr.' tab found on the document")
 
 
 def run(order):

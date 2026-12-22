@@ -23,7 +23,7 @@ LIST = "terms of payment"
 
 def _count(method):
     shot, texts, header = data_list.set_filter(LIST, method)
-    count = len(data_list.rows(shot, header))
+    count = len(data_list.rows(shot, header, texts))
     log.info("%s rows matching %r: %d", LIST, method, count)
     return count, shot, header
 

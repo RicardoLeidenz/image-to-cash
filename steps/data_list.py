@@ -45,10 +45,8 @@ def search_point(shot, header):
     return label, shot.to_screen(label.right + 3 * label.h, label.cy)
 
 
-def set_filter(menu_item, text):
-    """Type `text` into the list's Search field ("" clears it) and read it back."""
-    shot, texts, header = open_list(menu_item)
-    label, point = search_point(shot, header)
+def type_search(point, text, what):
+    """Type `text` into the Search field at point ("" clears it) and read it back."""
     for attempt in range(1, 4):
         inp.click(*point)
         if text:
@@ -61,15 +59,29 @@ def set_filter(menu_item, text):
         inp.click(*point)
         got = clipboard.copy_selection()
         if (got or "") == text:
-            log.info("%s filtered by %r", menu_item, text)
-            shot, texts = form.snap(f"{menu_item.replace(' ', '_')}_filtered")
-            return shot, texts, header
-        log.warning("%s filter: wanted %r, read back %r (try %d)", menu_item, text, got, attempt)
-    raise ManualReview(f"{menu_item}: could not set the search filter to {text!r}")
+            log.info("%s filtered by %r", what, text)
+            return
+        log.warning("%s filter: wanted %r, read back %r (try %d)", what, text, got, attempt)
+    raise ManualReview(f"{what}: could not set the search filter to {text!r}")
 
 
-def rows(shot, header):
-    """The list's rows as lists of Text (left to right), read at 3x below the header."""
+def set_filter(menu_item, text):
+    """Type `text` into the list's Search field ("" clears it) and read it back."""
+    shot, texts, header = open_list(menu_item)
+    label, point = search_point(shot, header)
+    type_search(point, text, menu_item)
+    shot, texts = form.snap(f"{menu_item.replace(' ', '_')}_filtered")
+    return shot, texts, header
+
+
+def rows(shot, header, texts):
+    """The list's rows as lists of Text (left to right), read at 3x below the header.
+
+    Only rows with text in the Name column count. The strip runs to the right
+    edge of the screen, and in a wide window it also catches Fakturama's
+    right-hand toolbar (2026-12-21: its "%" VATs icon was counted as a
+    payment-method row in an empty list). Every real row has a name.
+    """
     found = ocr_find.read_upscaled(shot.path, (header.x, header.bottom, shot.width_px - header.x,
                                                20 * header.h), 3)
     out = []
@@ -78,7 +90,13 @@ def rows(shot, header):
             out[-1].append(t)
         else:
             out.append([t])
-    return [sorted(r, key=lambda t: t.x) for r in out]
+    name_x = column_x(shot, texts, header, "Name")
+    desc_x = column_x(shot, texts, header, "Description")
+    named = [r for r in out if any(name_x - 10 <= t.x < desc_x - 10 for t in r)]
+    if len(named) != len(out):
+        log.info("ignored %d line(s) with nothing in the Name column: %s",
+                 len(out) - len(named), [[t.text for t in r] for r in out if r not in named])
+    return [sorted(r, key=lambda t: t.x) for r in named]
 
 
 def press_add(shot, header):
@@ -100,9 +118,20 @@ def press_add(shot, header):
     inp.click(*point)
 
 
-def column_x(texts, header, name):
-    """Left edge of the column titled `name` on the list's header row."""
-    hits = ocr_find.dedupe([t for t in ocr_find.find(texts, name) if abs(t.cy - header.cy) < header.h / 2])
+def column_x(shot, texts, header, name):
+    """Left edge of the column titled `name` on the list's header row.
+    Only text right of the "Standard" header counts: an editor open on the
+    left can have a "Name" label at the same height. The small grey headers
+    can be garbled by the full-page reads ("mescriotion", 2026-12-21), so the
+    header row is then read again from an enlarged strip."""
+    def on_row(pool):
+        return ocr_find.dedupe([t for t in ocr_find.find(pool, name)
+                                if abs(t.cy - header.cy) < header.h / 2 and t.x > header.x])
+
+    hits = on_row(texts)
+    if len(hits) != 1:
+        strip = form.band(shot, header, rows=0.5, x_from=header.x, words=True)
+        hits = on_row(strip)
     if len(hits) != 1:
         raise ManualReview(f"Data list: column {name!r} found {len(hits)} times on the header row")
     return hits[0].x

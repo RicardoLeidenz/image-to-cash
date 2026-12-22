@@ -114,9 +114,12 @@ def _assign(texts, centres, align="centre", seps=()):
         if first == last:
             cells.setdefault(first, []).append(line.text.strip())
         else:  # crosses a border: use the words that lie inside this line instead
-            for w in sorted(words, key=lambda t: t.x):
-                if line.x - 2 <= w.cx <= line.right + 2 and abs(w.cy - line.cy) < line.h / 2:
-                    cells.setdefault(column_at(w.cx), []).append(w.text.strip())
+            inside = [w for w in sorted(words, key=lambda t: t.x)
+                      if line.x - 2 <= w.cx <= line.right + 2 and abs(w.cy - line.cy) < line.h / 2]
+            for w in inside:
+                cells.setdefault(column_at(w.cx), []).append(w.text.strip())
+            if not inside:  # one word touching a divider ("Hoffmann", 2026-12-21): its centre decides
+                cells.setdefault(column_at(line.cx), []).append(line.text.strip())
     return {k: " ".join(v) for k, v in cells.items()}
 
 
@@ -163,9 +166,10 @@ def read_rows(win, anchor_header, id_header, expected, align="centre"):
     shot = screen.capture(name="dialog_list")
     crop = _crop_of(win, shot)
     full = ocr_find.read_upscaled(shot.path, crop, words=True)
-    anchors = [t for t in full if t.text.strip().lstrip("J|_ ") == anchor_header and not t.is_word]
+    # column dividers read as debris on either side ("Company]|", 2026-12-21)
+    anchors = [t for t in full if same_token(t.text, anchor_header) and not t.is_word]
     if not anchors:   # only found inside a merged line: use the word
-        anchors = [t for t in full if t.text.strip() == anchor_header and t.is_word]
+        anchors = [t for t in full if same_token(t.text, anchor_header) and t.is_word]
     if len(anchors) != 1:
         raise ManualReview(f"Dialog list header '{anchor_header}' found {len(anchors)} times")
     header = anchors[0]

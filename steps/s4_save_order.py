@@ -34,6 +34,7 @@ def reopen_from_documents(cust_ref, number, category):
     inp.double_click(*shot.to_screen(rows[0].cx, rows[0].cy))
     title = form.wait_for_tab(number)
     time.sleep(1.0)
+    s0_guard.restore_documents()     # the reopened editor gets its full size
     log.info("reopened %r", title)
     return form.show_tab(number)
 
@@ -45,7 +46,7 @@ def check_lines(order, what):
     if count != len(order.items):
         raise ManualReview(f"{what} has {count} lines, the image has {len(order.items)}")
     for row, item in enumerate(order.items, start=1):
-        price = grid.to_decimal(grid.cell_text(shot, texts, "Price", row))
+        price = grid.to_decimal(grid.cell_text(shot, texts, "Price", row, shape=grid.MONEY))
         if price != item.line_net:
             raise ManualReview(f"{what} line {row} Price is {price}, the image says {item.line_net}")
     log.info("%s has %d lines with the image's line prices", what, count)
@@ -53,7 +54,8 @@ def check_lines(order, what):
 
 def open_follow_up_invoice():
     shot, texts = form.snap("follow_up")
-    label = form.label(texts, "Invoice", near="Create a follow-up document")
+    # "~": substring, OCR misreads the end ("Create a follow-uo document", 2026-12-21)
+    label = form.label(texts, "Invoice", near="~Create a follow")
     inp.click(*shot.to_screen(label.cx, label.cy - 1.5 * label.h))   # the icon above its caption
     title = form.wait_for_tab("New Invoice", timeout=10)
     time.sleep(1.0)

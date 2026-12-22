@@ -45,7 +45,17 @@ def snap_label(snap_name, name, near=None, tries=3, row_of=None):
             return shot, texts, label_in_row(shot, texts, name, row_of)
         except LookupError as e:
             log.warning("label %r: %s (try %d)", name, e, attempt)
-            time.sleep(0.5)
+        if near is not None and row_of is None:
+            # a small label next to its anchor can be missed by the full-page
+            # reads ("VAT" under "Consultant", 2026-12-21): read around the anchor enlarged
+            try:
+                ref = label(texts, near)
+                box = (max(0, ref.x - 10 * ref.h), max(0, ref.y - 4 * ref.h), ref.w + 20 * ref.h, 9 * ref.h)
+                texts = ocr_find.dedupe(texts + ocr_find.read_upscaled(shot.path, box, 2, words=True))
+                return shot, texts, label(texts, name, near=near)
+            except LookupError as e:
+                log.warning("label %r near %r, enlarged read: %s (try %d)", name, near, e, attempt)
+        time.sleep(0.5)
     raise ManualReview(f"Label {name!r} not found on screen after {tries} screenshots")
 
 
@@ -56,6 +66,10 @@ def label_in_row(shot, texts, name, row_of):
     if len(hits) != 1:
         raise LookupError(f"Expected one {name!r} on the row of {row_of!r}, found {len(hits)}")
     return hits[0]
+
+
+def _inside(t, ref):
+    return ref.x <= t.cx <= ref.right and ref.y <= t.cy <= ref.bottom
 
 
 def label(texts, name, near=None):
@@ -93,9 +107,29 @@ def label(texts, name, near=None):
     if near is not None:   # lines and words compete; the one nearest `near` wins
         pool = ocr_find.dedupe(ocr_find.find(texts, name) + ocr_find.find_phrase(texts, name))
     hits = ocr_find.find(pool, name)
-    if near is None or len(hits) <= 1:
+    if near is None:
         return ocr_find.find_one(pool, name)
+    if len(hits) <= 1:
+        hit = ocr_find.find_one(pool, name)
+        try:
+            ref = label(texts, near)
+        except LookupError:
+            return hit     # the anchor only ranks several hits; one hit stands alone
+        if _inside(hit, ref):
+            raise LookupError(f"The only '{name}' found is part of '{near}'")
+        return hit
     ref = label(texts, near)
+    # The label is never part of its anchor ("Total" inside "Total Net").
+    hits = [t for t in hits if not _inside(t, ref)]
+    # Two hits on one row: the label is the left one, the other is the
+    # field's own value (the Product's VAT pop-up shows "VAT 19%" right of
+    # its "VAT" label). A label always comes before its field.
+    hits = [t for t in hits
+            if not any(o is not t and abs(o.cy - t.cy) < max(o.h, t.h) / 2 and o.x < t.x for o in hits)]
+    if not hits:
+        raise LookupError(f"'{name}' near '{near}': no candidate left")
+    if len(hits) == 1:
+        return hits[0]
     by_distance = sorted(hits, key=lambda t: (t.cx - ref.cx) ** 2 + (t.cy - ref.cy) ** 2)
     d0 = (by_distance[0].cx - ref.cx) ** 2 + (by_distance[0].cy - ref.cy) ** 2
     d1 = (by_distance[1].cx - ref.cx) ** 2 + (by_distance[1].cy - ref.cy) ** 2
@@ -265,11 +299,41 @@ def choose_popup_by_typing(anchor_name, current_hint, wanted, what=None, near=No
 
 # ---- tabs ----------------------------------------------------------------
 
+# Fakturama's own notice when a document of a returning customer is opened
+# ("<company> has already ordered 1 times in the past. Last time: ...").
+# It blocks the editor until OK is pressed (found 2026-12-21, order-2).
+KNOWN_NOTICES = ("has already ordered",)
+
+
+def _dismiss_notice():
+    """If an 'Information' window is open: a known notice is logged and closed
+    with OK (True); any other one is not ours to answer (ManualReview)."""
+    win = next((w for w in app.ax_get(app.ax_root(), "AXWindows") or []
+                if app.ax_name(w) == "Information"), None)
+    if win is None:
+        return False
+    text = " | ".join(app.ax_get(e, "AXValue") or "" for e in app.find(role="AXStaticText", root=win)
+                      if app.ax_get(e, "AXValue") not in (None, "", "Information"))
+    if not any(k in text for k in KNOWN_NOTICES):
+        raise ManualReview(f"Unexpected 'Information' window: {text!r}")
+    log.info("Fakturama notice (closed with OK): %r", text.replace("\n", " / "))
+    app.press(app.find_one(role="AXButton", name="OK", root=win))
+    time.sleep(0.8)
+    if "Information" in app.window_titles():
+        raise ManualReview("The 'Information' notice did not close after OK")
+    return True
+
+
 def wait_for_tab(contains, timeout=8.0):
-    """Wait until an editor tab whose title contains `contains` exists (read via accessibility)."""
+    """Wait until an editor tab whose title contains `contains` exists (read via
+    accessibility). A known Fakturama notice that blocks the editor is closed."""
     from driver.wait import wait_until
 
-    title = wait_until(lambda: next((t for t in app.tab_titles() if contains in t), None), timeout)
+    def ready():
+        _dismiss_notice()
+        return next((t for t in app.tab_titles() if contains in t), None)
+
+    title = wait_until(ready, timeout)
     if not title:
         raise ManualReview(f"Tab '{contains}' did not appear; open tabs: {app.tab_titles()}")
     return title

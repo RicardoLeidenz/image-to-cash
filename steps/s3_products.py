@@ -53,17 +53,37 @@ def try_select(item):
     rows = table.read_rows(win, "Item No.", "Item No.", COLUMNS, align="left")
     log.info("Product search '%s': %s", item.sku, [r.cells.get("Item No.") for r in rows])
     exact = [r for r in rows if r.cells.get("Item No.", "").strip() == item.sku]
-    if len(exact) > 1:
+    # A wide window can cut the column off ("CHR-ERG..."). A cut-off value is
+    # a candidate only if it is a prefix of the SKU; otherwise an existing
+    # Product would look missing and be created twice. The full Item No. is
+    # then proven by _verify_new_line (clipboard read of the Order line).
+    cut = [r for r in rows if _cut_prefix(r.cells.get("Item No.", "")) is not None
+           and item.sku.startswith(_cut_prefix(r.cells.get("Item No.", "")))]
+    candidates = exact + cut
+    if len(candidates) > 1:
         table.cancel(win)
-        raise ManualReview(f"{len(exact)} Products have Item No. {item.sku}: ambiguous")
-    if not exact:
+        raise ManualReview(f"{len(candidates)} Products may have Item No. {item.sku}: "
+                           f"{[r.cells.get('Item No.') for r in candidates]}")
+    if not candidates:
         table.cancel(win)
         log.info("No Product with Item No. %s: creation branch", item.sku)
         return None
-    table.choose(win, exact[0])
+    if cut:
+        log.info("Item No. cut off in the list (%r): choosing it, the Order line must read back %r",
+                 cut[0].cells.get("Item No."), item.sku)
+    table.choose(win, candidates[0])
     inp.key("escape")
     time.sleep(0.3)
     return _verify_new_line(item, lines_before, how="selected")
+
+
+def _cut_prefix(text):
+    """'CHR-ERG...' or 'CHR-ERG…' -> 'CHR-ERG'; None if the text is not cut off."""
+    t = text.strip()
+    for dots in ("...", "…"):
+        if t.endswith(dots) and len(t) > len(dots):
+            return t[: -len(dots)].rstrip(".")
+    return None
 
 
 def _search_allowing_autoclose(win, text):
@@ -102,7 +122,7 @@ def complete_line(row, item):
     vat_text = grid.cell_text(shot, texts, "VAT", row)
     if f"{item.vat_pct.normalize()}" not in vat_text:
         raise ManualReview(f"Line {row} VAT shows {vat_text!r}, expected {item.vat_pct}%")
-    price_text = grid.cell_text(shot, texts, "Price", row)
+    price_text = grid.cell_text(shot, texts, "Price", row, shape=grid.MONEY)
     price = grid.to_decimal(price_text)
     if price != line_net(item):
         raise ManualReview(f"Line {row} Price shows {price_text!r}, expected {line_net(item)}")

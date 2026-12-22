@@ -156,7 +156,8 @@ def run(order):
     log.info("Documents > Orders still lists %s", context.order_number)
     s0_guard.hide_documents()
 
-    form.show_tab(context.invoice_tab)
+    # by number: moving the Documents panel can replace the tab's AX element
+    context.invoice_tab = form.show_tab(number)
     totals.check(order, "Reopened Invoice")
     verify_payment(order, "Reopened Invoice")
     log.info("Stopping here (5.7): no Delivery, Invoice Correction or Dunning is created")
