@@ -7,7 +7,9 @@ value cannot be verified, the run stops instead of guessing.
 
 **Built with:** Python, the macOS Accessibility API (pyobjc), Apple Vision OCR, `Decimal`, pytest.
 
-![Reopened Invoice, paid](docs/screenshots/11_reopened_invoice_paid.png)
+[![Full run at 10x speed: order image to paid invoice](docs/demo.gif)](docs/demo.mp4)
+
+*A full run on a fresh workspace at 10x speed. [Real-time video (5 min 16 s)](docs/demo.mp4).*
 
 **Background.** This started as a timeboxed engineering take-home: a plan
 (the plan), then the implementation. "The spec" below means
@@ -226,5 +228,5 @@ tests/            golden extraction test, arithmetic failure cases, OCR label an
 spikes/           first prototype, the riskiest part (edit and read back a grid cell)
 tools/annotate.py builds docs/screenshots from a run folder
 assets/icons/     the small icon templates
-docs/             plan and annotated screenshots
+docs/             plan, demo video and annotated screenshots
 ```
