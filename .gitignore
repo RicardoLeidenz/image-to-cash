@@ -7,10 +7,11 @@ __pycache__/
 .pytest_cache/
 # macOS
 .DS_Store
-# Shared reference material and the order image must never be committed
+# Local reference material and run images stay out of the repo
 reference/
 *.png
 !docs/screenshots/*.png
 !assets/icons/*.png
+!examples/*.png
 # Secrets
 .env

@@ -77,10 +77,10 @@ the database, but it does create real records.
 ## Run
 
 ```bash
-.venv/bin/python run.py "path/to/SALES ORDER INPUT.png" --dry-run   # extract and check only
-.venv/bin/python run.py "path/to/SALES ORDER INPUT.png"             # full run (Fakturama open)
-.venv/bin/python -m pytest                                          # tests (no Fakturama needed)
-.venv/bin/python tools/annotate.py runs/<timestamp>                 # rebuild docs/screenshots
+.venv/bin/python run.py examples/order-1.png --dry-run   # extract and check only
+.venv/bin/python run.py examples/order-1.png             # full run (Fakturama open)
+.venv/bin/python -m pytest                              # tests (no Fakturama needed)
+.venv/bin/python tools/annotate.py runs/<timestamp>     # rebuild docs/screenshots
 ```
 
 - Keep your hands off the mouse and keyboard while it runs. The script brings Fakturama to the
@@ -91,7 +91,9 @@ the database, but it does create real records.
   last log line), 1 = unexpected error.
 - `--until N` stops after entry N of the step list in `steps/flow.py` (0 = guard … 6 = invoice;
   2b is entry 3).
-- The order image is not in the repository. The golden test reads it from `ORDER_IMAGE`
+- `examples/` holds four synthetic orders. Run them in order: later ones reuse customers and
+  products that earlier ones create.
+- The original order image is not in the repository. The golden test reads it from `ORDER_IMAGE`
   (default `../reference/SALES ORDER INPUT.png`) and is skipped if it is missing.
 
 ## Screenshots
@@ -225,5 +227,6 @@ tests/            golden extraction test, arithmetic failure cases, OCR label an
 spikes/           first prototype, the riskiest part (edit and read back a grid cell)
 tools/annotate.py builds docs/screenshots from a run folder
 assets/icons/     the small icon templates
+examples/         four synthetic order images to try
 docs/             demo video and annotated screenshots
 ```
