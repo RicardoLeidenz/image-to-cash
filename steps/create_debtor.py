@@ -1,4 +1,4 @@
-"""Spec 2.5-2.11: create the Debtor (and its Payment Method) in a new tab.
+"""Create the Debtor (and its Payment Method) in a new tab.
 
 Order of work:
   1. Payment method first (the Debtor editor only lists methods that existed
@@ -6,7 +6,6 @@ Order of work:
   2. New Contact -> "New Debtor" tab: company, names, e-mail, phone.
   3. Main address = billing address, address type "Invoice addr.".
   4. If delivery differs: "+" adds a second address, type "Delivery addr.".
-     (The spec's 2.8 only covers identical addresses; this image needs two.)
   5. Miscellaneous: alias, discount 0, Net, payment method.
   6. Save once. The Order tab then selects the new Debtor back (s2_debtor).
 """

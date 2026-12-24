@@ -1,4 +1,4 @@
-"""Spec 2.9-2.10: make sure the Payment Method exists (Data > terms of payment).
+"""Make sure the Payment Method exists (Data > terms of payment).
 
 Must run BEFORE the New Debtor editor is opened: that editor loads its
 payment list when it opens and does not see a method created later.

@@ -1,12 +1,12 @@
-"""Spec section 2: select the Debtor from the open Order, or create it.
+"""Select the Debtor from the open Order, or create it.
 
-2.1 Click the upper existing-contact icon beside Addresses (never the green +).
-2.2 Search the Company, wait for the list.
-2.3 Exact match = visible Company, First Name, Name, ZIP and City all equal the
-    image (ZIP and City of the address the row's "address type" names:
-    Invoice/billing or Delivery). One exact row -> select + OK. Ambiguous/conflicting -> manual review.
-    None -> Cancel and create (create branch: create_debtor, block 6).
-2.4 Confirm the Order's Invoice address and Delivery address match the image.
+- Click the upper existing-contact icon beside Addresses (never the green +).
+- Search the Company, wait for the list.
+- Exact match = visible Company, First Name, Name, ZIP and City all equal the
+  image (ZIP and City of the address the row's "address type" names:
+  Invoice/billing or Delivery). One exact row -> select + OK. Ambiguous/conflicting -> manual review.
+  None -> Cancel and create (create branch: create_debtor).
+- Confirm the Order's Invoice address and Delivery address match the image.
 """
 import logging
 import time

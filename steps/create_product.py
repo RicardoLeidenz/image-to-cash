@@ -1,11 +1,11 @@
-"""Spec 3.4-3.11: make sure the VAT exists, then create the Product.
+"""Make sure the VAT exists, then create the Product.
 
 Product fields: Item Number = SKU, Name = Description = the image's text,
-Price (gross) = unit net x (1 + VAT) (spec 3.9: no discount), cost price
+Price (gross) = unit net x (1 + VAT) (no line discount), cost price
 0.00, Stock 0.00. The VAT is chosen BEFORE the gross price: the editor keeps
 the net price, so changing the VAT afterwards would change the gross shown.
 After saving, the caller selects the product back from the Order: that
-reselection decides whether the save worked (plan).
+reselection decides whether the save worked.
 """
 import logging
 import time

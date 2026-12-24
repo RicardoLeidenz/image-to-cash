@@ -1,14 +1,14 @@
-"""Step 5 of the spec: the follow-up Invoice, made paid.
+"""The follow-up Invoice, made paid.
 
-5.1 Invoice No. and dates are left as Fakturama proposes; Cust.Ref., Order
-    Date, VAT mode, lines and totals copied from the Order are confirmed.
-5.2 Payment method chosen from the pop-up (stop if it is not offered).
-5.3 "paid" ticked; payment date and value set from the image.
-5.4 Saved, then the addresses checked (after the save, like the Order: see
-    s2b_early_save for the Fakturama save bug this avoids).
-5.5 Data > Documents: the Invoice is listed once; the Order is still listed.
-5.6 The Invoice is reopened and its payment fields read back.
-5.7 Stop: no Delivery, Correction or Dunning is created.
+- Invoice No. and dates are left as Fakturama proposes; Cust.Ref., Order
+  Date, VAT mode, lines and totals copied from the Order are confirmed.
+- Payment method chosen from the pop-up (stop if it is not offered).
+- "paid" ticked; payment date and value set from the image.
+- Saved, then the addresses checked (after the save, like the Order: see
+  s2b_early_save for the Fakturama save bug this avoids).
+- Data > Documents: the Invoice is listed once; the Order is still listed.
+- The Invoice is reopened and its payment fields read back.
+- Stop: no Delivery, Correction or Dunning is created.
 """
 import logging
 import re

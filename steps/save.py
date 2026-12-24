@@ -1,9 +1,9 @@
-"""Save the editor in front and prove the save (plan: "a save counts only when proven").
+"""Save the editor in front and prove the save (a save counts only when proven).
 
 Proof here: the editor's tab loses its asterisk (and a new record's tab
 loses its "New ..." title). Any extra window (pop-up) is logged and stops
 the run: we don't click through messages we haven't seen before. The final
-proof, as the plan says, is selecting or reopening the record later.
+proof is selecting or reopening the record later.
 """
 import logging
 

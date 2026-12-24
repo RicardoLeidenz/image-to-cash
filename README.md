@@ -11,10 +11,8 @@ value cannot be verified, the run stops instead of guessing.
 
 *A full run on a fresh workspace at 10x speed. [Real-time video (5 min 16 s)](docs/demo.mp4).*
 
-**Background.** This started as a timeboxed engineering take-home: a plan
-(the plan), then the implementation. "The spec" below means
-that assignment, and "spec 3.5" is a step number in it. The spec itself is not included. All
-names, addresses and orders shown are sample data.
+**Background.** This started as a timeboxed take-home assignment, and I kept improving it after
+submitting it. All names, addresses and orders shown are sample data.
 
 **Result.** On a fresh Fakturama workspace, one run takes about 5 minutes. It creates the
 payment method, the Debtor (with separate invoice and delivery addresses) and both Products,
@@ -45,7 +43,7 @@ rate. All four now pass end to end. The fixes they needed are in one labelled co
      label** ("Addresses", "Items").
    - Nothing uses fixed coordinates. A position comes from the screenshot just taken, is used
      once, and is thrown away.
-3. **Verify every step** (`steps/`, one file per spec step). Each value is found, set, read
+3. **Verify every step** (`steps/`, one file per step). Each value is found, set, read
    back (clipboard for text fields and grid cells, OCR for totals and lists) and compared.
    Three failed tries stop the run for manual review. A save only counts once it is proven:
    the asterisk leaves the tab title, and the reopened record matches.
@@ -56,7 +54,7 @@ rate. All four now pass end to end. The fixes they needed are in one labelled co
 | 1 | `s1_open_order.py` | New Order: date, Cust.Ref., Net, With VAT read back; editor fully visible |
 | 2 | `s2_debtor.py`, `create_debtor.py`, `payment_method.py` | Debtor selected by exact match, or created (payment method first) and selected back |
 | 2b | `s2b_early_save.py` | Order saved once, then both address boxes copied and compared with the image |
-| 3 | `s3_products.py`, `create_product.py`, `vat.py` | VAT reused only if named "VAT n%" with that value (spec 3.5); each Product selected or created; Qty, U.Price, Discount read back per cell; line VAT and Price checked |
+| 3 | `s3_products.py`, `create_product.py`, `vat.py` | VAT reused only if named "VAT n%" with that value; each Product selected or created; Qty, U.Price, Discount read back per cell; line VAT and Price checked |
 | 4 | `s4_save_order.py`, `totals.py` | Totals checked, Order saved, listed exactly once, reopened, lines and totals read again; follow-up Invoice opened |
 | 5 | `s5_invoice.py` | Copied fields, lines and totals checked; Bank Transfer, paid, date, value set; saved, listed once, Order still listed; reopened Invoice reads paid |
 
@@ -117,7 +115,7 @@ own screenshots. Red boxes mark the values that were checked.
 
 | Topic | Decision |
 |---|---|
-| UIA on macOS | The spec names Microsoft UI Automation. I built on macOS, where the Accessibility API does the same job. Only `driver/` talks to the OS, so Windows needs a new driver, not a new workflow. |
+| macOS first | The macOS Accessibility API does the job UI Automation (UIA) does on Windows. Only `driver/` talks to the OS, so Windows needs a new driver, not a new workflow. |
 | No LLM | OCR plus a label-anchored parser instead of a vision model. It is deterministic, needs no API key, and no data leaves the machine. The cross-check is two independent reads plus arithmetic. |
 | Typing | Fakturama (Java/SWT) ignores synthetic Unicode keystrokes, so text is **pasted**. The user's clipboard is saved first and restored at the end. Native pop-up menus are driven by key codes. |
 | Read-back | Text fields and grid cells are read through the clipboard (select all, copy, compare as numbers or dates). Totals, lists and pop-ups cannot be copied and are read by OCR, enlarged when the text is small. |
@@ -130,7 +128,7 @@ own screenshots. Red boxes mark the values that were checked.
 - **Saving the Order can crash.** Fakturama 2.2.1 throws a `NullPointerException` in
   `DocumentEditor.doSave` when an Order's address box was copied from before its first save.
   So the Order is saved once right after the Debtor is chosen (step 2b), and only then are the
-  addresses read. That means **two saves** instead of the spec's single save. The second save
+  addresses read. That means **two saves** instead of one. The second save
   in step 4 is the one that gets proven.
 - **Copying from a list crashes too** (`copiedCells is null`). List values are therefore read
   by OCR and never copied.
@@ -160,10 +158,9 @@ own screenshots. Red boxes mark the values that were checked.
 - **Returning customers.** Opening a document of a customer with an earlier Invoice shows an
   "Information" notice ("... has already ordered 1 times in the past") that blocks the editor.
   Only this known notice is closed (its text is logged); any other one stops the run.
-- **Defaults are wrong for this order**, as the plan expected: a new Order starts as
+- **Defaults are wrong for this order**: a new Order starts as
   Gross, and ticking "paid" fills in the full total by itself. Net, the payment method, the
   date and the value are all set explicitly and read back.
-
 
 ## Not done
 
@@ -171,7 +168,7 @@ own screenshots. Red boxes mark the values that were checked.
   Order. The person has to finish or delete it.
 - **Other payment states.** Only PAID is handled (the value set is the gross total); any other
   status stops the run, and partial payments are not supported. Payment methods outside the
-  spec's mapping cannot be created.
+  mapping in `extract/checks.py` cannot be created.
 - **Other order shapes.** The parser targets this image's layout. Non-zero shipping,
   document-level discounts, Gross orders and multi-page orders are not handled; the totals
   check would stop the run.
@@ -183,7 +180,7 @@ own screenshots. Red boxes mark the values that were checked.
 
 1. **Run it on Windows.** Write the UIA driver (`driver/` only) and find out whether UIA
    exposes the form fields and grid that macOS accessibility hides. If it does, much of the
-   OCR work becomes exact lookups. This is the biggest open question from the plan.
+   OCR work becomes exact lookups. I have not tested this yet.
 2. **Resume instead of stop.** Write a small checkpoint file after each proven step (the
    Order number, the created records), and teach the guard to continue from the last proven
    step instead of stopping.
@@ -203,7 +200,7 @@ fix was replayed on the saved screenshots of earlier runs before it was trusted.
 
 | Problem | Fix |
 |---|---|
-| Two 19% VAT rates ("VAT 19%", "MwSt. 19%") | Spec 3.5 rule: exact name "VAT n%" and value n% |
+| Two 19% VAT rates ("VAT 19%", "MwSt. 19%") | Reused only on an exact match: name "VAT n%" and value n% |
 | A Debtor whose main address is the delivery address would look like a conflict | The picker row's ZIP and City are compared with the address its "address type" names; the Order shows "Invoice addr." or "Delivery addr." |
 | Fakturama's "already ordered" notice blocked the reopened Order | Known notice closed with OK and logged; any other notice stops |
 | OCR misreads: "PO000006" as "9000000d", "$458.00" as "$458.001" | Document numbers and prices must have their shape; else the cell is read again at other sizes, and still compared exactly |
@@ -222,11 +219,11 @@ review.py         ManualReview: the one way to stop a run
 extract/          OCR, parser, data model, cross-checks
 driver/           macOS only: app/accessibility, screenshots, OCR finders, input,
                   clipboard, form fields, grid cells, dialog lists, icons
-steps/            one file per spec step, plus creation branches and shared checks
+steps/            one file per step, plus creation branches and shared checks
 tests/            golden extraction test, arithmetic failure cases, OCR label and
                   matching rules (VAT, Debtor rows, dialog cells)
 spikes/           first prototype, the riskiest part (edit and read back a grid cell)
 tools/annotate.py builds docs/screenshots from a run folder
 assets/icons/     the small icon templates
-docs/             plan, demo video and annotated screenshots
+docs/             demo video and annotated screenshots
 ```

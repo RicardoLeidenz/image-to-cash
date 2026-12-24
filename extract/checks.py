@@ -15,7 +15,7 @@ from extract.parse import items_region, parse
 from review import ManualReview
 
 CENT = Decimal("0.01")
-# The spec's payment-code mapping (step 2.10.4); other methods cannot be created.
+# Payment method -> Fakturama payment code; other methods cannot be created.
 PAYMENT_CODES = {
     "Bank Transfer": "Credit transfer",
     "Credit Card": "Credit card",
@@ -28,12 +28,12 @@ def money(value):
 
 
 def line_net(item: Item):
-    """quantity x unit net price x (1 - discount / 100), to the cent (spec 3.16)."""
+    """quantity x unit net price x (1 - discount / 100), to the cent."""
     return money(item.qty * item.unit_net * (1 - item.discount_pct / 100))
 
 
 def product_gross_price(item: Item):
-    """Unit net x (1 + VAT / 100), to the cent; the line discount is NOT applied (spec 3.9)."""
+    """Unit net x (1 + VAT / 100), to the cent; the line discount is NOT applied."""
     return money(item.unit_net * (1 + item.vat_pct / 100))
 
 

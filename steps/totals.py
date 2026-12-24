@@ -56,7 +56,7 @@ def totals_block(shot, texts):
 
 
 def check(order, what):
-    """Total Net, VAT, Total equal the image; Discount 0 and Shipping 0 / free (spec 4.2-4.3)."""
+    """Total Net, VAT, Total equal the image; Discount 0 and Shipping 0 / free."""
     shot, texts = form.snap(f"{what}_totals")
     texts = totals_block(shot, texts)
     got = {

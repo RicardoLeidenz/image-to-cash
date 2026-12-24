@@ -1,6 +1,6 @@
-"""Spec 3.5-3.6: make sure the VAT "VAT <pct>%" exists (Data > VATs).
+"""Make sure the VAT "VAT <pct>%" exists (Data > VATs).
 
-Spec 3.5: reuse a VAT row only when its Name is exactly "VAT" + the
+Reuse a VAT row only when its Name is exactly "VAT" + the
 percentage and its Value is that percentage. A row with that Name but
 another Value is a conflict: stop. So is a "VAT..." name that may be the
 wanted one cut off or misread ("VAT 1..."): never create a duplicate. Rates with other names (e.g. "MwSt. 19%")

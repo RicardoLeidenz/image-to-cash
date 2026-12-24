@@ -1,11 +1,11 @@
-"""Spec section 3: for every item, in source order, select or create the Product,
+"""For every item, in source order, select or create the Product,
 then complete its line.
 
-3.2 Click the upper product-selection icon beside Items (never the green +).
-3.3 Search the exact SKU. One exact Product -> select + OK. Conflicts -> review.
-    None -> Cancel, create (3.4-3.12, block 6), select it again.
-3.13-3.16 Set Qty, U.Price (the image's price wins), Discount; confirm VAT and
-    that line Price = qty x unit net x (1 - discount/100).
+- Click the upper product-selection icon beside Items (never the green +).
+- Search the exact SKU. One exact Product -> select + OK. Conflicts -> review.
+  None -> Cancel, create, select it again.
+- Set Qty, U.Price (the image's price wins), Discount; confirm VAT and
+  that line Price = qty x unit net x (1 - discount/100).
 
 Finding (Fakturama 2.2.1): when the search leaves exactly ONE product, the
 dialog accepts it by itself and closes. So after every search we check: if the

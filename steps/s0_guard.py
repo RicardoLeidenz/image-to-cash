@@ -1,4 +1,4 @@
-"""plan step 1 ("a retry looks before it creates"), reduced to a guard.
+"""Duplicate guard: a retry looks before it creates.
 
 Open Data > Documents, search the order's Cust.Ref., and stop for manual
 review if any order already carries it. A second run of the same image

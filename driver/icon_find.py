@@ -1,7 +1,6 @@
 """Find an icon by image matching, only in the area beside a known label.
 
-plan: "Icons: image match near a known label; read back = the expected
-dialog opens". The templates in assets/icons/ were cut from a screenshot at
+The read-back is that the expected dialog opens. The templates in assets/icons/ were cut from a screenshot at
 scale 2.0 (Retina); for another scale they are resized to match.
 The match must be strong and unique in the searched area, otherwise we stop.
 """

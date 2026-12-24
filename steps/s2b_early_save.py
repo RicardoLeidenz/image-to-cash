@@ -1,4 +1,4 @@
-"""Workaround, not in the spec: save the Order once, right after the Debtor
+"""Workaround: save the Order once, right after the Debtor
 is selected, then check the Order's addresses.
 
 Fakturama 2.2.1 finding: if the Order's address box was clicked and copied
@@ -6,8 +6,7 @@ Fakturama 2.2.1 finding: if the Order's address box was clicked and copied
 inside Fakturama (NullPointerException in DocumentEditor.doSave, logged in
 the workspace's Log/Error.log) and nothing is saved. Once the Order has been
 saved, reading the box and saving again work normally. So the Order is saved
-here, its addresses are verified (spec 2.4), and it is saved again in step 4
-(the spec's 4.4).
+here, its addresses are verified, and it is saved again in step 4.
 """
 import logging
 

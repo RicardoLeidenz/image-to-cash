@@ -1,7 +1,7 @@
 """Form fields in Fakturama editors, found by the OCR text of their labels.
 
 Accessibility does not expose form fields in Fakturama 2.2.1, so a field is
-"the input just right of its label". Every setter follows the plan's
+"the input just right of its label". Every setter follows one
 loop: find -> act -> read back -> compare, up to 3 tries, then ManualReview.
 """
 import logging

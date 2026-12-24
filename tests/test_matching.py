@@ -1,4 +1,4 @@
-"""VAT reuse (spec 3.5) and Debtor picker rows, without the GUI."""
+"""VAT reuse and Debtor picker rows, without the GUI."""
 from decimal import Decimal as D
 from types import SimpleNamespace
 

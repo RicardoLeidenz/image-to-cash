@@ -1,10 +1,11 @@
-"""Spec section 1.3-1.8: open a New Order and set its header fields.
+"""Open a New Order and set its header fields.
 
-1.3 Click Order in the toolbar, wait for the New Order editor.
-1.4 Leave the proposed No. unchanged (it is only read and logged).
-1.5 Date = extracted order date.     1.6 Cust.Ref. = external reference.
-1.7 Price mode Net; VAT stays "With VAT" (checked, not changed).
-1.8 The tab stays open for the rest of the run.
+- Click Order in the toolbar, wait for the New Order editor.
+- Leave the proposed No. unchanged (it is only read and logged).
+- Date = extracted order date.
+- Cust.Ref. = external reference.
+- Price mode Net; VAT stays "With VAT" (checked, not changed).
+- The tab stays open for the rest of the run.
 """
 import logging
 import time

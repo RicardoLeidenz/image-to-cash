@@ -1,14 +1,13 @@
-"""Spec section 4: complete and save the Order, prove it, open the follow-up Invoice.
+"""Complete and save the Order, prove it, open the follow-up Invoice.
 
-4.1 Addresses and lines were already verified in steps 2 and 3.
-4.2-4.3 Discount 0%, Shipping free / 0.00, Total Net, VAT, Total = the image.
-4.4 Save (the second save: see s2b_early_save).
-4.5 Data > Documents: exactly one Order row for the Cust.Ref., with this
-    Order's number. Then the Order tab is closed and reopened from that row:
-    the reopened Order's totals and lines decide (plan: "the reopened
-    record decides").
-4.6-4.7 Invoice from the "Create a follow-up document" area (never the toolbar
-    Invoice button), wait for the New Invoice editor.
+- Addresses and lines were already verified in steps 2 and 3.
+- Discount 0%, Shipping free / 0.00, Total Net, VAT, Total = the image.
+- Save (the second save: see s2b_early_save).
+- Data > Documents: exactly one Order row for the Cust.Ref., with this
+  Order's number. Then the Order tab is closed and reopened from that row:
+  the reopened Order's totals and lines decide.
+- Invoice from the "Create a follow-up document" area (never the toolbar
+  Invoice button), wait for the New Invoice editor.
 """
 import logging
 import time
