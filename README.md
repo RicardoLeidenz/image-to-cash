@@ -1,9 +1,18 @@
 # Fakturama Image-to-Cash
 
 Turns one order image into a saved, verified **Order** and its linked, **paid Invoice** in
-Fakturama 2.2.1, by driving the app's UI the way a person would. It follows the Order-first
-flow of the take-home spec (steps 1–5) and the design in
-the plan.
+[Fakturama](https://www.fakturama.info/) 2.2.1, a desktop invoicing app, by driving its UI the
+way a person would. No fixed coordinates, no database writes, and no LLM at runtime: when a
+value cannot be verified, the run stops instead of guessing.
+
+**Built with:** Python, the macOS Accessibility API (pyobjc), Apple Vision OCR, `Decimal`, pytest.
+
+![Reopened Invoice, paid](docs/screenshots/11_reopened_invoice_paid.png)
+
+**Background.** This started as a timeboxed engineering take-home: a plan
+(the plan), then the implementation. "The spec" below means
+that assignment, and "spec 3.5" is a step number in it. The spec itself is not included. All
+names, addresses and orders shown are sample data.
 
 **Result.** On a fresh Fakturama workspace, one run takes about 5 minutes. It creates the
 payment method, the Debtor (with separate invoice and delivery addresses) and both Products,
@@ -18,8 +27,6 @@ another on the same workspace, so they reuse what earlier runs saved: a returnin
 an existing customer with two addresses, a saved product at a different price, a second VAT
 rate. All four now pass end to end. The fixes they needed are in one labelled commit; see
 [Post-submission hardening](#post-submission-hardening-2026-12-21).
-
-![Reopened Invoice, paid](docs/screenshots/11_reopened_invoice_paid.png)
 
 ## How it works
 
@@ -72,7 +79,7 @@ the database, but it does create real records.
 ```bash
 .venv/bin/python run.py "path/to/SALES ORDER INPUT.png" --dry-run   # extract and check only
 .venv/bin/python run.py "path/to/SALES ORDER INPUT.png"             # full run (Fakturama open)
-.venv/bin/python -m pytest                                          # 37 tests
+.venv/bin/python -m pytest                                          # tests (no Fakturama needed)
 .venv/bin/python tools/annotate.py runs/<timestamp>                 # rebuild docs/screenshots
 ```
 
@@ -167,12 +174,10 @@ own screenshots. Red boxes mark the values that were checked.
   document-level discounts, Gross orders and multi-page orders are not handled; the totals
   check would stop the run.
 - **Windows / UIA driver.** Only the macOS driver exists.
-- **Recording in the repository.** A screen recording of a full run on a fresh workspace was
-  made on 2026-12-21 (5 min 16 s) and is shared separately, not committed.
 - **Fakturama's error panel** is not read during the run. Unexpected windows during a save
   stop the run, and the reopened record decides.
 
-## If I had 3 more hours
+## Next steps
 
 1. **Run it on Windows.** Write the UIA driver (`driver/` only) and find out whether UIA
    exposes the form fields and grid that macOS accessibility hides. If it does, much of the
@@ -218,7 +223,7 @@ driver/           macOS only: app/accessibility, screenshots, OCR finders, input
 steps/            one file per spec step, plus creation branches and shared checks
 tests/            golden extraction test, arithmetic failure cases, OCR label and
                   matching rules (VAT, Debtor rows, dialog cells)
-spikes/           block 1 grid spike (edit and read back a grid cell)
+spikes/           first prototype, the riskiest part (edit and read back a grid cell)
 tools/annotate.py builds docs/screenshots from a run folder
 assets/icons/     the small icon templates
 docs/             plan and annotated screenshots
